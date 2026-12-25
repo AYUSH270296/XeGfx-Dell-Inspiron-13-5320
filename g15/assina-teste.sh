@@ -6,7 +6,7 @@
 #   bash g15/assina-teste.sh rtx           no boot seguinte pelo pendrive: como ficam os kexts da RTX sem as opcoes dela
 #   bash g15/assina-teste.sh estado
 {
-set -u; R=$(cd "$(dirname "$0")/.." && pwd); XB=$(cd "$R/../xegfx-build" && pwd); Z=${ZIP:-$XB/release/XeGfx-0.3.0-rc1.zip}; V=${PENDRIVE:-/Volumes/G15OC}; GB=/Library/GPUBundles
+set -u; R=$(cd "$(dirname "$0")/.." && pwd); XB=$(cd "$R/../xegfx-build" && pwd); Z=${ZIP:-$XB/release/XeGfx-0.3.0.zip}; V=${PENDRIVE:-/Volumes/G15OC}; GB=/Library/GPUBundles
 X="$R/../XeGfx-Setup/build/XeGfx Setup.app/Contents/MacOS/XeGfxSetup"; H="/Library/Application Support/XeGfx Setup Signing"; L=$XB/out/assina-teste.txt
 diz() { echo "$(date +%H:%M:%S) $*" | tee -a "$L"; }; para() { diz "PAROU: $*"; exit 1; }
 eu() { sudo -u "${SUDO_USER:?rode com sudo}" "$@"; }

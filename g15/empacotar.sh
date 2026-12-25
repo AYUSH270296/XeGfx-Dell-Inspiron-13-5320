@@ -67,6 +67,10 @@ for d in MacOS Resources; do
   mkdir -p "$P/NVMTLDriverXe.bundle/Contents/$d/air-runtime"   # cp -X: sem os atributos do arquivo instalado
   cp -X "$N/$d/air-runtime/"* "$P/NVMTLDriverXe.bundle/Contents/$d/air-runtime/"
 done
+# o Mesa do pacote tem de ter todas as funcoes que o plugin procura nele (em 25/12 saiu um pacote com o Mesa anterior)
+for f in $(grep -oE '"xegfx_anv_[a-z_]+"' "$R/plugin/nvmtl_vk.c" | tr -d '"' | sort -u); do
+  nm -gU "$XB/userland/lib/libvulkan_intel.dylib" | grep -q "_$f\$" || { echo "ERRO: userland/lib/libvulkan_intel.dylib nao tem $f: copie o Mesa novo de userland-prova/lib"; exit 1; }
+done
 cp "$XB/userland/lib/libdrm.2.dylib" "$XB/userland/lib/libvulkan_intel.dylib" "$O/xlate/libnvmtl_translate.dylib" "$P/nvmtl-xe/"
 # o carregador Vulkan da Khronos que ja vem com o driver NVIDIA instalado
 cp /Library/GPUBundles/nvmtl/libvulkan.1.4.362.dylib "$P/nvmtl-xe/libvulkan.dylib"

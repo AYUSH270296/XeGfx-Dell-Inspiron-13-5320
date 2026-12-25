@@ -59,6 +59,7 @@ static MALLOC_DEFINE(M_XGVM, "xgvm", "XeGfx VM shim");
 struct xg_pgstat xg_pgstat[XG_PG_N];	/* debug.xegfx_pages */
 int xg_vm_chunk;			/* debug.xegfx_vm_chunk: pages per object page chunk, 0 = off */
 int xg_vm_hold_block = 1;	/* debug.xegfx_hold_block: user pages held in blocks (xg_hold.h); 0 = one by one */
+int xg_vm_stretch;		/* debug.xegfx_vm_stretch: 1 = the pages of an object in stretches (xg_stretch.h); 0 = one by one */
 int xg_vm_guard;			/* debug.xegfx_vm_guard: 1 (set at start) = no contiguous search in the caller, earlier refill */
 
 /* ---- globals FreeBSD and LinuxKPI read directly ---- */
@@ -915,8 +916,9 @@ vm_page_replace(vm_page_t mnew, vm_object_t object, vm_pindex_t pindex, vm_page_
 		vm_page_free(mold);
 }
 
-void
-vm_page_free(vm_page_t m)
+/* vm_page_free up to the memory itself, which is the caller's to give back; false: a page that is never freed */
+static bool
+xg_vm_page_clear(vm_page_t m)
 {
 	m->flags &= ~PG_ZERO;
 	if (m->object != NULL) {
@@ -929,7 +931,7 @@ vm_page_free(vm_page_t m)
 	if ((m->flags & PG_FICTITIOUS) != 0) {
 		if (m->busy_lock != VPB_UNBUSIED)
 			vm_page_xunbusy(m);
-		return;
+		return (false);
 	}
 	if (VPRC_WIRE_COUNT(m->ref_count) != 0)
 		panic("xegfx: vm: freeing wired page %p (ref 0x%x)", m, m->ref_count);
@@ -940,7 +942,14 @@ vm_page_free(vm_page_t m)
 	m->a.flags = 0;
 	m->valid = 0;
 	m->dirty = 0;
-	xg_vm_page_release(m);
+	return (true);
+}
+
+void
+vm_page_free(vm_page_t m)
+{
+	if (xg_vm_page_clear(m))
+		xg_vm_page_release(m);
 }
 
 bool
@@ -1192,6 +1201,10 @@ xg_vm_defaults(void)
 	if (xg_vm_x_boot_flag("-xegfxnoholdblock")) {
 		atomic_store_rel_int(&xg_vm_hold_block, 0);
 		printf("xegfx: vm: -xegfxnoholdblock: user pages held one by one\n");
+	}
+	if (xg_vm_x_boot_flag("-xegfxvmstretch")) {
+		atomic_store_rel_int(&xg_vm_stretch, 1);
+		printf("xegfx: vm: -xegfxvmstretch: the pages of an object in stretches\n");
 	}
 	if (xg_vm_x_boot_flag("-xegfxnochunk")) {
 		printf("xegfx: vm: -xegfxnochunk: one IOKit allocation per object page, no pool\n");
@@ -1445,6 +1458,8 @@ vm_page_iter_limit_init(struct pctrie_iter *pages, vm_object_t object, vm_pindex
 	vm_radix_iter_limit_init(pages, &object->rtree, limit);
 }
 
+#include "xg_stretch.h"
+
 /* ---- objects ---- */
 static vm_object_t
 xg_vm_object_new(objtype_t type, vm_pindex_t size, void *handle)
@@ -1460,6 +1475,11 @@ xg_vm_object_new(objtype_t type, vm_pindex_t size, void *handle)
 static void
 xg_vm_object_free_pages(vm_object_t obj)
 {
+	const bool gem = obj->type == OBJT_SWAP && obj->resident_page_count != 0;
+	const bool stretch = gem && atomic_load_int(&xg_vm_stretch) != 0;
+	const u_long had = obj->resident_page_count;
+	unsigned long long xt = gem ? xg_pgstat_now() : 0;
+	struct xg_vm_freed freed = { NULL, NULL, NULL, 0 };
 	struct pctrie_iter pages;
 	vm_page_t m;
 
@@ -1471,12 +1491,18 @@ restart:
 			pctrie_iter_reset(&pages);
 			goto restart;
 		}
-		if (vm_page_iter_remove(&pages, m))
-			vm_page_free(m);
-		else if ((m->flags & PG_FICTITIOUS) != 0 && xg_vm_run_find(m->phys_addr) == NULL)
+		if (vm_page_iter_remove(&pages, m)) {
+			if (!stretch)
+				vm_page_free(m);
+			else if (xg_vm_page_clear(m))
+				xg_vm_freed_add(&freed, m);
+		} else if ((m->flags & PG_FICTITIOUS) != 0 && xg_vm_run_find(m->phys_addr) == NULL)
 			vm_page_putfake(m);	/* a vm_page_getfake page (dev_pager_free_page) */
 	}
+	xg_vm_freed_flush(&freed);
 	VM_OBJECT_WUNLOCK(obj);
+	if (gem)
+		xg_pgstat_add(XG_PG_OBJ_FREE, xt, had);
 }
 
 static void

@@ -20,13 +20,13 @@ cat > "$T/t.c" <<'C'
 static unsigned long long mem = 16ull << 30; static const char *args = "";
 unsigned long long xg_vm_x_memsize(void) { return mem; }
 int xg_vm_x_boot_flag(const char *n) { const char *a = strstr(args, n); return a && (a[strlen(n)] == 0 || a[strlen(n)] == ' '); }
-int xg_vm_guard, xg_vm_hold_block, xg_vm_chunk; static _Atomic int cap = -1;
+int xg_vm_guard, xg_vm_hold_block, xg_vm_chunk, xg_vm_stretch; static _Atomic int cap = -1;
 int xg_vm_pool_set(int mb) { if (mb < 0 || mb > 2048) return EINVAL; atomic_store(&cap, mb); return 0; }
 #include "real.c"
 #undef printf
 static int bad, n;
 static void is(const char *w, int got, int want) { n++; if (got != want) { bad++; printf("ERRO %s: %d, esperado %d\n", w, got, want); } }
-static void boot(const char *a) { args = a; atomic_store(&cap, -1); xg_pool_base = xg_pool_desk = xg_pool_byhand = 0; xg_vm_chunk = 0; }
+static void boot(const char *a) { args = a; atomic_store(&cap, -1); xg_pool_base = xg_pool_desk = xg_pool_byhand = 0; xg_vm_chunk = xg_vm_stretch = 0; }
 static void *d(void *x) { xg_vm_defaults(); return x; }
 static void *k(void *x) { xg_vm_pool_desktop(3840, 2160); return x; }
 static void *m(void *x) { xg_vm_pool_hand(200); return x; }
@@ -37,7 +37,9 @@ int main(void) {
 	is("4K, 8 GB", xg_vm_pool_desk_mb(3840, 2160, 8 * G), 128); is("4K, 4 GB", xg_vm_pool_desk_mb(3840, 2160, 4 * G), 64);
 	is("5K", xg_vm_pool_desk_mb(5120, 2880, 16 * G), 240); is("8K", xg_vm_pool_desk_mb(7680, 4320, 64 * G), 256);
 	is("0", xg_vm_pool_desk_mb(0, 1080, 16 * G), 0); is("absurdo", xg_vm_pool_desk_mb(1u << 31, 9, 16 * G), 0);
-	boot(""); xg_vm_defaults(); is("boot", cap, 64); xg_vm_pool_desktop(1920, 1080); is("1080p fica", cap, 64);
+	boot("-xegfxvmstretch"); xg_vm_defaults(); is("em blocos, com o boot-arg", xg_vm_stretch, 1);
+	boot("-xegfxnochunk"); xg_vm_defaults(); is("em blocos, sem o boot-arg", xg_vm_stretch, 0);
+	boot(""); xg_vm_defaults(); is("em blocos, desligado", xg_vm_stretch, 0); is("boot", cap, 64); xg_vm_pool_desktop(1920, 1080); is("1080p fica", cap, 64);
 	xg_vm_pool_desktop(3840, 2160); is("vai a 4K", cap, 128); xg_vm_pool_desktop(1920, 1080); is("volta", cap, 64);
 	is("a mao", xg_vm_pool_hand(200), 0); xg_vm_pool_desktop(3840, 2160); is("a mao fica", cap, 200);
 	is("0 a mao", xg_vm_pool_hand(0), 0); xg_vm_pool_desktop(1920, 1080); is("desligada fica", cap, 0);

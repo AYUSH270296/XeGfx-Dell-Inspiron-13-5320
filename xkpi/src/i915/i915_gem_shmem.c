@@ -17,6 +17,7 @@
 #include "gem/i915_gemfs.h"
 #include "i915_scatterlist.h"
 #include "i915_trace.h"
+#include "xg_pgstat.h"	/* <wtl> debug.xegfx_pages, debug.xegfx_vm_stretch </wtl> */
 
 #if !defined(__FreeBSD_version) || __FreeBSD_version < 1400080
 static inline unsigned long totalram_pages(void) { return physmem; }
@@ -45,6 +46,25 @@ void shmem_sg_free_table(struct sg_table *st, struct address_space *mapping,
 	struct folio_batch fbatch;
 	struct folio *last = NULL;
 	struct page *page;
+	/* <wtl> */
+	const unsigned long long xt = xg_pgstat_now();
+	unsigned long xn = 0;
+
+	if (READ_ONCE(xg_vm_stretch)) {
+		struct scatterlist *sg;
+
+		for (sg = st->sgl; sg; sg = __sg_next(sg)) {
+			unsigned long pa = page_to_phys(sg_page(sg)), n = sg->length >> PAGE_SHIFT, k;
+
+			for (xn += n; n; n -= k, pa += k << PAGE_SHIFT)
+				k = xg_vm_put_stretch(pa, n, dirty, backup);
+			cond_resched();
+		}
+		sg_free_table(st);
+		xg_pgstat_add(XG_PG_SG_FREE, xt, xn);
+		return;
+	}
+	/* </wtl> */
 
 #ifdef __linux__
 	mapping_clear_unevictable(mapping);
@@ -54,6 +74,7 @@ void shmem_sg_free_table(struct sg_table *st, struct address_space *mapping,
 	for_each_sgt_page(page, sgt_iter, st) {
 		struct folio *folio = page_folio(page);
 
+		xn++;
 		if (folio == last)
 			continue;
 		last = folio;
@@ -70,6 +91,7 @@ void shmem_sg_free_table(struct sg_table *st, struct address_space *mapping,
 		check_release_folio_batch(&fbatch);
 
 	sg_free_table(st);
+	xg_pgstat_add(XG_PG_SG_FREE, xt, xn);	/* <wtl/> */
 }
 
 int shmem_sg_alloc_table(struct drm_i915_private *i915, struct sg_table *st,
@@ -87,6 +109,10 @@ int shmem_sg_alloc_table(struct drm_i915_private *i915, struct sg_table *st,
 	unsigned long next_pfn = 0;	/* suppress gcc warning */
 	gfp_t noreclaim;
 	int ret;
+	/* <wtl> */
+	const bool stretch = READ_ONCE(xg_vm_stretch) != 0;
+	unsigned long long xt;
+	/* </wtl> */
 
 	if (overflows_type(size / PAGE_SIZE, page_count))
 		return -E2BIG;
@@ -99,8 +125,10 @@ int shmem_sg_alloc_table(struct drm_i915_private *i915, struct sg_table *st,
 	if (size > resource_size(&mr->region))
 		return -ENOMEM;
 
+	xt = xg_pgstat_now();
 	if (sg_alloc_table(st, page_count, GFP_KERNEL | __GFP_NOWARN))
 		return -ENOMEM;
+	xg_pgstat_add(XG_PG_SG_TABLE, xt, page_count);	/* <wtl/> */
 
 	/*
 	 * Get the list of pages out of our struct file.  They'll be pinned
@@ -118,9 +146,10 @@ int shmem_sg_alloc_table(struct drm_i915_private *i915, struct sg_table *st,
 
 	sg = st->sgl;
 	st->nents = 0;
+	xt = xg_pgstat_now();
 	for (i = 0; i < page_count; i++) {
 		struct folio *folio;
-		unsigned long nr_pages;
+		unsigned long nr_pages = 1;
 		const unsigned int shrink[] = {
 			I915_SHRINK_BOUND | I915_SHRINK_UNBOUND,
 			0,
@@ -129,7 +158,13 @@ int shmem_sg_alloc_table(struct drm_i915_private *i915, struct sg_table *st,
 
 		do {
 			cond_resched();
-			folio = shmem_read_folio_gfp(mapping, i, gfp);
+			if (stretch) {	/* <wtl> what is left of the run in one visit; never more than a segment holds */
+				struct page *page = xg_vm_obj_stretch(mapping, i, min_t(unsigned long, page_count - i,
+				    max_segment >> PAGE_SHIFT), &nr_pages);
+
+				folio = page ? page_folio(page) : ERR_PTR(-EINVAL);
+			} else		/* </wtl> */
+				folio = shmem_read_folio_gfp(mapping, i, gfp);
 			if (!IS_ERR(folio))
 				break;
 
@@ -138,7 +173,12 @@ int shmem_sg_alloc_table(struct drm_i915_private *i915, struct sg_table *st,
 				goto err_sg;
 			}
 
-			i915_gem_shrink(NULL, i915, 2 * page_count, NULL, *s++);
+			{	/* <wtl> */
+				const unsigned long long xs = xg_pgstat_now();
+
+				i915_gem_shrink(NULL, i915, 2 * page_count, NULL, *s++);
+				xg_pgstat_add(XG_PG_SG_SHRINK, xs, 2 * page_count);
+			}	/* </wtl> */
 
 			/*
 			 * We've tried hard to allocate the memory by reaping
@@ -173,10 +213,12 @@ int shmem_sg_alloc_table(struct drm_i915_private *i915, struct sg_table *st,
 			}
 		} while (1);
 
-		nr_pages = min_t(unsigned long,
-				folio_nr_pages(folio), page_count - i);
+		if (!stretch)
+			nr_pages = min_t(unsigned long,
+					folio_nr_pages(folio), page_count - i);
 		if (!i ||
 		    sg->length >= max_segment ||
+		    nr_pages * PAGE_SIZE > max_segment - sg->length ||	/* <wtl/> a stretch has more than one page */
 		    folio_pfn(folio) != next_pfn) {
 			if (i)
 				sg = sg_next(sg);
@@ -195,9 +237,12 @@ int shmem_sg_alloc_table(struct drm_i915_private *i915, struct sg_table *st,
 	}
 	if (sg) /* loop terminated early; short sg table */
 		sg_mark_end(sg);
+	xg_pgstat_add(XG_PG_SG_PAGES, xt, page_count);	/* <wtl/> */
 
 	/* Trim unused sg entries to avoid wasting memory. */
+	xt = xg_pgstat_now();
 	i915_sg_trim(st);
+	xg_pgstat_add(XG_PG_SG_TRIM, xt, st->nents);	/* <wtl/> pages: the entries left */
 
 	return 0;
 err_sg:
@@ -255,7 +300,12 @@ rebuild_st:
 	if (ret)
 		goto err_st;
 
-	ret = i915_gem_gtt_prepare_pages(obj, st);
+	{	/* <wtl> */
+		const unsigned long long xt = xg_pgstat_now();
+
+		ret = i915_gem_gtt_prepare_pages(obj, st);
+		xg_pgstat_add(XG_PG_SG_MAP, xt, obj->base.size >> PAGE_SHIFT);
+	}	/* </wtl> */
 	if (ret) {
 		/*
 		 * DMA remapping failed? One possible cause is that

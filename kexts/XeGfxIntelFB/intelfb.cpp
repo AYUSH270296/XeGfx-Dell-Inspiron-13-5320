@@ -886,7 +886,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
     // hsw_crtc_enable. Everything the firmware set is saved on the way down and written back. The link is trained again
     // with the lane levels the firmware's training left in the sink (DPCD 0x103-0x106): the combo PHY keeps its swing
     // tables, so there is no vswing programming here; if the sink wants other levels the training fails and says so.
-    struct XifbPanel { uint32_t pp, ddi, tp, func, conf, clk, pll, cfg0, cfg1, dpclka, p1, blctl, blduty; unsigned dpll; };
+    struct XifbPanel { uint32_t pp, ddi, tp, func, conf, clk, pll, cfg0, cfg1, dpclka, p1, blctl, blduty, surf; unsigned dpll; XifbScaler sc; uint32_t other[14]; };
     XifbPanel fPnl = {}; uint8_t fPnlDpcd[11] = {};
     // transcoder A, pipe A, plane 1A and cursor A registers that DC5/DC6 does not keep for a disabled pipe (seen
     // 18/12: LINK_N1 0x60044 came back 0 after a sleep in DC6 with the panel off, picture split in four); written back
@@ -901,6 +901,8 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         0x70084, 0x70088,                                                             // cursor base, position
     };
     uint32_t fPnlRegv[sizeof(kPnlRegs) / sizeof(kPnlRegs[0])] = {}; uint32_t fPanelRegFix = 0;
+    // the rest of what xifb_dc13.h gives back on display 13; elsewhere only named in the log when a sleep took one
+    static constexpr uint32_t kPnlOther[14] = { 0x420c0, 0x46520, 0x4654c, 0x45270, 0x60404, 0x6007c, 0x60420, 0x60424, 0x60428, 0x7002c, 0x70028, 0x70038, 0x7003c, 0x4a480 }; uint32_t fOtherLogs = 0;
     bool fPanelOff = false, fPanelSink = false; int fPanelErr = -1; uint64_t fPanelOffAt = 0; uint32_t fPanelAuxMs = 0, fPanelDownMs = 0, fPanelUpMs = 0, fPanelCr = 0, fPanelEq = 0, fPanelCount = 0;
     // --- panel on a display mux (xifb_mux.h) ---
     XifbMux fMux; XifbMuxSink fMuxSink = {}; bool fMuxOn = false; unsigned fMuxFixed = 0;
@@ -960,6 +962,8 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         XifbPanel &s = fPnl;
         s.dpclka = rd(0x164280); s.dpll = s.dpclka & 3;
         for (unsigned i = 0; i < sizeof(kPnlRegs) / sizeof(kPnlRegs[0]); i++) fPnlRegv[i] = rd(kPnlRegs[i]);
+        { LostIo io = { this }; xifbScalerSave(io, s.sc); } s.surf = rd(XIFB_P1_SURF);
+        for (unsigned i = 0; i < 14; i++) s.other[i] = rd(kPnlOther[i]);
         s.pp = rd(0xc7204); s.ddi = rd(0x64000); s.tp = rd(0x60540); s.func = rd(0x60400); s.conf = rd(XIFB_TRANSCONF);
         s.clk = rd(0x46140); s.pll = rd(pllEn(s.dpll)); s.cfg0 = rd(pllCfg0(s.dpll)); s.cfg1 = rd(pllCfg1(s.dpll));
         s.p1 = fBlank ? fBlankCtl : rd(XIFB_P1_CTL); s.blctl = rd(fBlCtl); s.blduty = fBlDark ? fBlSaved[2] : blNow();
@@ -1075,6 +1079,8 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
             Dc13Io io = { this }; const uint32_t was = fDc13.lost;
             xifbDc13Pipe(io, fDc13); fDc13Pipe = false; XIFBLOG("panel: %u more pipe settings written back", fDc13.lost - was);
         }
+        if (const uint32_t sc = xifbScalerRestore(lost, s.sc)) XIFBLOG("panel: the scaler was lost in the sleep (%02x), given back: %08x size %08x", sc, rd(XIFB_PS_CTRL), rd(XIFB_PS_SIZE));
+        for (unsigned i = 0; i < 14; i++) if (const uint32_t v = rd(kPnlOther[i]); v != s.other[i] && fOtherLogs < 28) { fOtherLogs++; XIFBLOG("panel: %05x is %08x after the sleep, was %08x: left as it is", kPnlOther[i], v, s.other[i]); }
         // port clock on (same PLL), transcoder clock, transcoder function set up but not enabled
         wr(0x164280, rd(0x164280) & ~(1u << 10)); wr(0x46140, s.clk); wr(0x60400, s.func & ~(1u << 31));
         // sink: D0, then the link settings the firmware chose
@@ -1096,7 +1102,10 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         wr(0x60400, s.func);
         wr(XIFB_TRANSCONF, s.conf);
         if (!waitReg(XIFB_TRANSCONF, 1u << 30, 1u << 30, 100)) { if (!fPanelErr) fPanelErr = 6; }
-        if (!fBlank) { wr(XIFB_P1_CTL, tileNow(s.p1)); wr(XIFB_P1_SURF, rd(XIFB_P1_SURF)); }
+        // DC9 takes the plane's address as well: 0 is then not a picture, and the next flip would keep it as the firmware's own
+        const uint32_t at = rd(XIFB_P1_SURF), surf = at ? at : fArmedSurf ? fArmedSurf : s.surf;
+        if (!fBlank) wr(XIFB_P1_CTL, tileNow(s.p1));
+        if (!fBlank || surf != at) wr(XIFB_P1_SURF, surf);
         const bool cur = cut && (gRestore & 4) && lostCursor();
         // backlight on after the backlight-on delay (T8): PWM, then the panel's backlight enable
         IOSleep(50);

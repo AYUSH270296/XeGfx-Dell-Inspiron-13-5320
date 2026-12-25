@@ -98,5 +98,15 @@ int main() {
     { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); g.r[0xc7208] = 0; g.r[0x162124] ^= 1;
       ok(xifbPowerCut(g, s) && !xifbPhyRestore(g, p, s) && g.log.empty(), "power cut, but the firmware set the PHY up again its own way: left alone"); }
     { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); g.r[0x162100] = 0x5f28; g.r[0x162124] = 0; g.r[0xc7208] = 0; ok(xifbPhyRestore(g, p, s) == (1u << 4 | 1u << 7) && g.log.size() == 2, "power cut, COMP_INIT and one reference lost: two writes"); }
+    // the scaler of a 3840x2160 desktop on the G15's panel, and one that is off
+    { Regs g = machine(); g.r[0x68180] = 0x80000000; g.r[0x68188] = 0x4000400; g.r[0x68194] = 0x4000400; g.r[0x68170] = 0; g.r[0x68174] = 0x07800438; const auto was = g.r;
+      XifbScaler p = {}; xifbScalerSave(g, p); ok(g.log.empty() && !xifbScalerRestore(g, p) && g.log.empty(), "scaler kept by the sleep: not one write");
+      for (uint32_t a : kXifbScaler) g.r[a] = 0;
+      ok(xifbScalerRestore(g, p) == 0x17 && g.r == was, "scaler lost in DC9: all of it back");
+      ok(!g.log.empty() && g.log.back().first == 0x68174 && g.log.front().first == 0x68180, "  the control first, and the size, which arms it, last");
+      g.log.clear(); g.r[0x68174] = 0; ok(xifbScalerRestore(g, p) == 0x10 && g.r == was && g.log.back().first == 0x68174, "  only the size lost: back too");
+      g.log.clear(); g.r[0x68180] = ~0u; ok(!xifbScalerRestore(g, p) && g.log.empty(), "  a device that does not answer: no write");
+      XifbScaler q = p; xifbScalerSave(g, q); g.r[0x68180] = 0; g.log.clear(); ok(!q.v[0] && !xifbScalerRestore(g, q) && g.log.empty(), "  nor is that saved"); }
+    { Regs g = machine(); XifbScaler p = {}; g.r[0x68174] = 0x07800438; xifbScalerSave(g, p); g.r[0x68174] = 0; ok(!xifbScalerRestore(g, p) && g.log.empty(), "scaler off, the panel's own size: left alone"); }
     puts(bad ? "xifb_lost: FAILED" : "xifb_lost: ok"); return bad != 0;
 }

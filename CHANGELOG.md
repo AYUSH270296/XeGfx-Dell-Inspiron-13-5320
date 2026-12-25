@@ -14,6 +14,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   2.8 ms or more per frame on the G15 with the 3840x2160 desktop, and none in 1920x1080. With the switch the answer gives the mode's size, as Apple's Tiger Lake driver does. The copy is gone, and WindowServer
   now draws straight into the X-tiled screen, which is faster per pixel. GPU time per frame on the G15 (16 EU, 3840x2160 desktop, 60 Hz, one run each way in the same boot): moving a window 8.5 -> 4.0 ms,
   changing its content 9.5 -> 5.6 ms, resizing it 25.2 -> 16.3 ms (33 -> 47 frames per second). In the panel's own size the answer is the same as before, byte for byte. Not tried yet through a sleep or in long use.
+- **A larger desktop (`xeintelfbhidpi=1`) no longer shakes after a sleep** on display 12. Deep Idle puts the display in DC9, which takes the pipe's scaler, and the driver gave back everything but that:
+  on the G15 the first sleep with the 3840x2160 desktop came back with a shaking picture, until the resolution was changed. Display 13 already had it. The plane's address, lost the same way, is given back too.
+  The change is tested against a model of the registers; **the sleep itself has not been repeated yet**.
 - **What S3 takes from the built-in panel is given back** ([#15](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/15)). S3 cuts the display's power, and the log of that XPS shows what the driver did not write back: the period of the
   backlight's PWM (zero, so no light), the delays of the panel's power sequencer, the set-up of the port's PHY and the cursor's control register. They are now saved on the way down, whatever power state macOS asks for first,
   and written on the way up in i915's order, each one only if it differs. The PHY and the cursor are touched only after a power cut, which the power sequencer's delays show, so Deep Idle gets no new write:

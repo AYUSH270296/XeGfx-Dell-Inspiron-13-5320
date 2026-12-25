@@ -30,13 +30,16 @@ plant cut-always 's/^    return c != ~0u && \(\(/    return c != ~0u \&\& (true 
 plant ones-saved 's/^    if \(on == ~0u.*return;$//' & P+=($!)
 plant phy-ones-saved 's/^    if \(c == ~0u \|\| /    if (/' & P+=($!)
 plant ones-are-a-cut 's/^    return c != ~0u && /    return /' & P+=($!)
+plant size-first 's/\{ 0x68180, 0x68188, 0x68194, 0x68170, 0x68174 \}/{ 0x68174, 0x68180, 0x68188, 0x68194, 0x68170 }/' & P+=($!)
+plant scaler-off-written 's/if \(!\(p\.v\[0\] >> 31\) \|\| /if (/' & P+=($!)
+plant scaler-always-write 's/^    if \(lost\) for /    for /' & P+=($!)
 for p in "${P[@]}"; do wait "$p" || R=1; done
 "$CXX" -std=c++17 "$HERE/../../g15/teste_dc13.cpp" -o "$T/dc13" && "$T/dc13" || R=1
 # panelUp(): each of these must be there once and after the one before
 awk '/^    bool panelUp\(\) \{/ { on = 1 } on { print } on && /^    }$/ { exit }' "$FB/intelfb.cpp" > "$T/up"
 L=0
-for s in 'const bool cut = xifbPowerCut(lost' 'xifbPhyRestore(lost' 'wr(pllEn(s.dpll), rd(pllEn(s.dpll)) | (1u << 27))' 'xifbPpsRestore(lost' '~4u) | 1u | 2u)' 'linkTrain()' 'wr(XIFB_TRANSCONF, s.conf)' \
-         'const bool cur = cut && (gRestore & 4) && lostCursor()' 'xifbPwmRestore(lost' 'wr(fBlCtl + 8, s.blduty)' 'wr(fBlCtl, s.blctl)'; do
+for s in 'const bool cut = xifbPowerCut(lost' 'xifbPhyRestore(lost' 'wr(pllEn(s.dpll), rd(pllEn(s.dpll)) | (1u << 27))' 'xifbPpsRestore(lost' '~4u) | 1u | 2u)' 'wr(kPnlRegs[i], fPnlRegv[i])' 'xifbScalerRestore(lost, s.sc)' 'linkTrain()' 'wr(XIFB_TRANSCONF, s.conf)' \
+         'wr(XIFB_P1_SURF, surf)' 'const bool cur = cut && (gRestore & 4) && lostCursor()' 'xifbPwmRestore(lost' 'wr(fBlCtl + 8, s.blduty)' 'wr(fBlCtl, s.blctl)'; do
     N=$(grep -nF "$s" "$T/up" | cut -d: -f1); case $N in ''|*[!0-9]*) echo "FAIL panelUp: '$s' found on lines '$N'"; R=1; continue;; esac
     [ "$N" -gt "$L" ] || { echo "FAIL panelUp: '$s' comes too early"; R=1; }; L=$N
 done

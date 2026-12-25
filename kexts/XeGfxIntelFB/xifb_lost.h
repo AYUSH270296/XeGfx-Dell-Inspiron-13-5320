@@ -95,4 +95,22 @@ template <class H> static uint32_t xifbPwmRestore(H &h, const XifbPwrSeq &s, uin
     if (c & (1u << 31)) h.wr(pwm, c);
     return XIFB_LOST_PWM;
 }
+
+// The pipe's scaler, on in a desktop larger than the panel. It is not on the panel's side: DC9 takes it with power well 1, so
+// it is lost in a sleep that keeps the power too (display 13 has it in xifb_dc13.h). Without it the pipe sends a picture larger
+// than the panel's timing, and the picture shakes. Before the transcoder runs, as i915 skl_pfit_enable(); the size, last, arms it.
+static constexpr uint32_t kXifbScaler[] = { 0x68180, 0x68188, 0x68194, 0x68170, 0x68174 };   // control, phases, position, size
+struct XifbScaler { uint32_t v[XIFB_LOST_N(kXifbScaler)]; };
+template <class H> static void xifbScalerSave(H &h, XifbScaler &p) {
+    for (unsigned i = 0; i < XIFB_LOST_N(kXifbScaler); i++) p.v[i] = h.rd(kXifbScaler[i]);
+    if (p.v[0] == ~0u) p = {};
+}
+// bit i: register i was not as saved. A scaler that was off is left alone
+template <class H> static uint32_t xifbScalerRestore(H &h, const XifbScaler &p) {
+    uint32_t lost = 0;
+    if (!(p.v[0] >> 31) || h.rd(kXifbScaler[0]) == ~0u) return 0;
+    for (unsigned i = 0; i < XIFB_LOST_N(kXifbScaler); i++) if (h.rd(kXifbScaler[i]) != p.v[i]) lost |= 1u << i;
+    if (lost) for (unsigned i = 0; i < XIFB_LOST_N(kXifbScaler); i++) h.wr(kXifbScaler[i], p.v[i]);
+    return lost;
+}
 #endif

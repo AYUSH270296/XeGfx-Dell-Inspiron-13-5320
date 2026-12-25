@@ -9,6 +9,13 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   Mesa names every memory of the process in each submission, so the next one asked the kernel for pages that were no longer mapped: `errno 14`, `VK_ERROR_DEVICE_LOST`, and CoreAnimation aborts WindowServer.
   The surface is now released after the import, and an import that waits to be freed is left out of later submissions. 0.3.0 keeps the last 24 surfaces for 1.5 seconds, which hides this most of the time.
   Reproduced on the G15 in a test program of ours (`g15/medir/solta-superficie.m`), not in WindowServer: with 30 surfaces freed per round 0.3.0's plugin failed 6 rounds of 6, and the new one none of 6; the kernel's messages are those of the report. Not confirmed on that laptop yet.
+- **The LLVM in the package no longer mixes with Apple's.** The plugin reads shaders with its own copy of LLVM, whose C++ templates were visible to the whole process.
+  In an app that had already opened Apple's LLVM (its shader compiler, or OpenGL), about 490 pointers of ours ended in Apple's, which is another version.
+  Reproduced on the G15 (`tools/tests/test_llvm_alone.sh` and a program with 36 pipelines): with Apple's compiler opened first the app crashed in LLVM's analysis manager, with OpenGL's it never finished; now both make the same 241 files as without them.
+  It may explain the crash seen once in Photoshop 2027; not tried there.
+- **A barrier on the pass's own target works in every form.** `memoryBarrierWithResources:` naming the target was treated as an ordinary barrier, so the draws after it read the picture from before the pass (16 of 144 cases in `g15/medir/icones.m`, now none).
+  The two other forms were already right. In an app this shows as an old picture inside the new one.
+- **Smaller sizes of an icon in half-float or 10-bit colour are no longer empty.** A texture made from a buffer with `newTiledTextureWithDescriptor:` holds the full size only, and the driver made the rest for 8-bit colour alone (8 of 35 cases in the same test, now none).
 - **An update of the plugin no longer throws away every lowered shader on disk.** The copies were named by the plugin's build, so any change to it made all of them again.
   They are now named by the text of the passes that make them (`build/lower_passes.sh`), and a test fails if those passes start to use something outside that text (`tools/tests/test_lower_passes.sh`).
   With 24 pipelines and six Core Image filters: a second build of the plugin made none of the 104 copies again (before, all 104, with the same contents). They are made again once, by the first version with this change.

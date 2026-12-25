@@ -48,6 +48,7 @@ static void nvtrace_emit(const char *fmt, ...) __attribute__((format(printf, 1, 
 #define nvtrace(...) do { if (nvmtl_trace_on()) nvtrace_emit(__VA_ARGS__); } while (0)
 static unsigned nvmtl_xe_live_mask_r(int raw);
 static NVMTLTexture *nvmtl_self_snap(NVMTLTexture *root, BOOL make);
+static void nvmtl_mip_fill(NVMTLTexture *t, const void *bytes, size_t row, MTLRegion region, NSUInteger level, BOOL wide);   // <wtl/>
 // xe-live bit 256 (every process) or NVMTL_NO_SELF_SNAP=1 (this process): no pre-pass copy, no barrier for a self-sampled target
 static int nvmtl_self_snap_off(void) {
     static int env = -1; if (env < 0) { const char *e = getenv("NVMTL_NO_SELF_SNAP"); env = e && e[0] == '1'; }
@@ -1112,7 +1113,10 @@ static void nvmtl_run_dealloc(void *p, int later) {
     }
     MTLTextureDescriptor *cd = [d copy]; cd.storageMode = MTLStorageModeShared;
     id<MTLTexture> c = [[self device] newTextureWithDescriptor:cd];
-    if (c) [c replaceRegion:MTLRegionMake2D(0, 0, d.width, d.height) mipmapLevel:0 withBytes:(char *)base + offset bytesPerRow:bpr];
+    if (c) { const MTLRegion all = MTLRegionMake2D(0, 0, d.width, d.height);
+        [c replaceRegion:all mipmapLevel:0 withBytes:(char *)base + offset bytesPerRow:bpr];
+        // the smaller levels are nowhere in the buffer; replaceRegion made those of the 8-bit formats
+        if (d.mipmapLevelCount > 1 && [c isKindOfClass:[NVMTLTexture class]]) nvmtl_mip_fill((NVMTLTexture *)c, (char *)base + offset, bpr, all, 0, YES); }
     { static int said; if (!said++) nvlog("newTiledTextureWithDescriptor: linear view refused -> copied texture (%lux%lu bpr %lu; said once)",
                                           (unsigned long)d.width, (unsigned long)d.height, (unsigned long)bpr); }
     return c;
@@ -2282,19 +2286,32 @@ int nvmtl_y422_blit_refused(id tex, const char *what) {
 }
 // CoreAnimation uploads only level 0 of the mipmapped texture it draws a Dock badge digit into and samples it trilinear,
 // so the levels nobody wrote need filling; a write to a higher level or generateMipmaps sets _mipsWritten and ends that.
-static void nvmtl_mip_autofill(NVMTLTexture *t, const void *bytes, size_t row, MTLRegion region, NSUInteger level) {
+// wide: the half-float and 10-bit formats too, for the texture newTiledTextureWithDescriptor: copies from a buffer, which holds level 0 only.
+// Not for every upload: most apps that fill level 0 of such a texture make the rest with generateMipmaps, and this runs on the CPU.
+static void nvmtl_mip_average(uint8_t *d, const uint8_t *const p[4], unsigned bpp, int kind) {   // kind: 0 bytes, 1 half floats, 2 10:10:10:2
+    if (kind == 1) for (unsigned c = 0; c < bpp; c += 2) { float sum = 0; for (int i = 0; i < 4; i++) { __fp16 h; memcpy(&h, p[i] + c, 2); sum += h; } const __fp16 h = (__fp16)(sum * 0.25f); memcpy(d + c, &h, 2); }
+    else if (kind == 2) { uint32_t v[4], o = 0; for (int i = 0; i < 4; i++) memcpy(v + i, p[i], 4);
+        for (unsigned at = 0; at < 32; at += 10) { const uint32_t m = at < 30 ? 0x3ffu : 3u; uint32_t sum = 2; for (int i = 0; i < 4; i++) sum += (v[i] >> at) & m; o |= (sum / 4) << at; }
+        memcpy(d, &o, 4); }
+    else for (unsigned c = 0; c < bpp; c++) d[c] = (uint8_t)((p[0][c] + p[1][c] + p[2][c] + p[3][c] + 2) / 4);
+}
+static void nvmtl_mip_fill(NVMTLTexture *t, const void *bytes, size_t row, MTLRegion region, NSUInteger level, BOOL wide) {
     NVMTLTexture *r = t->_parent ?: t;
     if (level + t->_baseLevel > 0) { r->_mipsWritten = YES; return; }
     NSUInteger mips = t.mipmapLevelCount; if (mips <= 1 || r->_mipsWritten || t->_parent || !bytes || !row) return;
     nvk_image *im = [t nvi]; if (!im) return; uint32_t w = im->w, h = im->h;
     if (im->mtl_type != 2 || im->bw > 1 || (im->layers ? im->layers : 1) > 1 || w > 2048 || h > 2048) return;
     if (region.origin.x || region.origin.y || region.size.width != w || region.size.height != h) return;
-    unsigned bpp; switch (t.pixelFormat) {
+    unsigned bpp; int kind = 0; switch (t.pixelFormat) {
         case MTLPixelFormatA8Unorm: case MTLPixelFormatR8Unorm: case MTLPixelFormatR8Unorm_sRGB: bpp = 1; break;
         case MTLPixelFormatRG8Unorm: case MTLPixelFormatRG8Unorm_sRGB: bpp = 2; break;
         case MTLPixelFormatRGBA8Unorm: case MTLPixelFormatRGBA8Unorm_sRGB: case MTLPixelFormatBGRA8Unorm: case MTLPixelFormatBGRA8Unorm_sRGB: bpp = 4; break;
+        case MTLPixelFormatR16Float: bpp = 2; kind = 1; break;
+        case MTLPixelFormatRG16Float: bpp = 4; kind = 1; break;
+        case MTLPixelFormatRGBA16Float: bpp = 8; kind = 1; break;
+        case MTLPixelFormatRGB10A2Unorm: case MTLPixelFormatBGR10A2Unorm: bpp = 4; kind = 2; break;
         default: return; }
-    if (bpp != im->bpp) return;
+    if (bpp != im->bpp || (kind && !wide)) return;
     size_t cap = (size_t)((w + 1) / 2) * ((h + 1) / 2) * bpp; uint8_t *cur = malloc(cap), *nxt = malloc(cap);
     if (!cur || !nxt) { free(cur); free(nxt); return; }
     const uint8_t *src = bytes; size_t srow = row; uint32_t sw = w, sh = h;
@@ -2305,12 +2322,13 @@ static void nvmtl_mip_autofill(NVMTLTexture *t, const void *bytes, size_t row, M
             const uint8_t *p00 = src + (size_t)y0 * srow + (size_t)x0 * bpp, *p01 = src + (size_t)y0 * srow + (size_t)x1 * bpp;
             const uint8_t *p10 = src + (size_t)y1 * srow + (size_t)x0 * bpp, *p11 = src + (size_t)y1 * srow + (size_t)x1 * bpp;
             uint8_t *d = nxt + ((size_t)y * dw + x) * bpp;
-            for (unsigned c = 0; c < bpp; c++) d[c] = (uint8_t)((p00[c] + p01[c] + p10[c] + p11[c] + 2) / 4); }
+            nvmtl_mip_average(d, (const uint8_t *const[4]){ p00, p01, p10, p11 }, bpp, kind); }
         if (nvmtl_vk_image_write_region_level_layer(t->_q, im, nxt, (size_t)dw * bpp, 0, 0, dw, dh, (uint32_t)l, t->_baseSlice)) break;
         uint8_t *tmp = cur; cur = nxt; nxt = tmp; src = cur; srow = (size_t)dw * bpp; sw = dw; sh = dh;
     }
     free(cur); free(nxt);
 }
+static void nvmtl_mip_autofill(NVMTLTexture *t, const void *bytes, size_t row, MTLRegion region, NSUInteger level) { nvmtl_mip_fill(t, bytes, row, region, level, NO); }
 - (void)replaceRegion:(MTLRegion)region mipmapLevel:(NSUInteger)level withBytes:(const void *)bytes bytesPerRow:(NSUInteger)row {
     if (!nvmtl_region_fits(region, level, 0)) { nvlog("replaceRegion: the region does not fit the copy path — REFUSED"); return; }
     if (_y422) { if ([self nvmtlY422Region:region level:level slice:0 what:"replaceRegion"]) [self nvmtlY422Replace:region withBytes:bytes bytesPerRow:row]; return; }
@@ -5705,7 +5723,13 @@ static uint8_t nvmtl_cov_pipeline(NVMTLRenderPipelineState *p) {
     if (scope & MTLBarrierScopeRenderTargets) { [self nvmtlBarrierRefreshSnap]; return; }
     nvmtl_vk_barrier_site(NVMTL_BARS_FENCE_API); nvmtl_vk_cmd_barrier(&_cb->_c);
 }
-- (void)memoryBarrierWithResources:(const id<MTLResource> __unsafe_unretained [])r count:(NSUInteger)n afterStages:(MTLRenderStages)a beforeStages:(MTLRenderStages)b { NVPROF(NVP2_BIND); nvmtl_vk_barrier_site(NVMTL_BARS_FENCE_API); nvmtl_vk_cmd_barrier(&_cb->_c); }
+- (void)memoryBarrierWithResources:(const id<MTLResource> __unsafe_unretained [])r count:(NSUInteger)n afterStages:(MTLRenderStages)a beforeStages:(MTLRenderStages)b { NVPROF(NVP2_BIND);
+    // <wtl> one that names the pass's own target is a render-target barrier: without this the draws after it kept reading the copy from before the pass
+    NVMTLTexture *own = _target ? _target->_parent ?: _target : nil;
+    for (NSUInteger i = 0; own && r && i < n; i++) { NVMTLTexture *t = [r[i] isKindOfClass:[NVMTLTexture class]] ? (NVMTLTexture *)r[i] : nil;
+        if (t && (t->_parent ?: t) == own) { [self nvmtlBarrierRefreshSnap]; return; } }
+    // </wtl>
+    nvmtl_vk_barrier_site(NVMTL_BARS_FENCE_API); nvmtl_vk_cmd_barrier(&_cb->_c); }
 - (void)drawPrimitives:(MTLPrimitiveType)type indirectBuffer:(id<MTLBuffer>)buf indirectBufferOffset:(NSUInteger)off { NVPROF(NVP2_DRAW);
     NVMTLBuffer *nb = (NVMTLBuffer *)buf;
     if (!nb) { nvlog("drawPrimitives:indirectBuffer: nil"); return; }

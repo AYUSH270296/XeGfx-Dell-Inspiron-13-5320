@@ -18,7 +18,7 @@ for f in parada mover trocar mudar; do
   sleep 4.6; pedir 12000; sleep 0.4                       # 4,2 s de preparo da janela; o plugin le o pedido em ate 250 ms
   n0=$(wc -l < "$LOG"); q0=$(sysctl -n debug.xeaccel_iop_ok); sleep "$S"
   n1=$(wc -l < "$LOG"); q1=$(sysctl -n debug.xeaccel_iop_ok); wait $P || true; rm -f "$REQ"
-  echo "fase $f quadros $((q1 - q0)) segundos $S" >> "$B"; tail -n +$((n0 + 1)) "$LOG" | head -n $((n1 - n0)) >> "$B"
+  echo "fase $f quadros $((q1 - q0)) segundos $S" >> "$B"; [ "$n1" -le "$n0" ] || sed -n "$((n0 + 1)),${n1}p" "$LOG" >> "$B"
   echo "resumo $f $(tr '\n' ' ' < "$T/$f.txt")" >> "$B"
 done
 chown "$U" "$B"; python3 -I "$R/g15/medir/passadas-janela.py" "$B"; echo; echo "PRONTO: $B"

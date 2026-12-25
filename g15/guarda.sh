@@ -5,12 +5,49 @@
 # Com /Library/XeGfx-G15/sem-sonda (modo medida) a guarda sai logo depois do CONFIRMADO.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 BA=" $(sysctl -n kern.bootargs) "
-case "$BA" in *" -g15xegfx "*|*" -xegfxteste "*) ;; *) exit 0;; esac
+XE=; case "$BA" in *" -g15xegfx "*|*" -xegfxteste "*) XE=1;; esac
+
+# GC6 of the NVIDIA GPU (boot argument nvrmgc6). The NVRM kext counts each start with it in the NVRAM variable nvrm-gc6-starts, and comes up
+# without it when it finds a start nobody confirmed. Here a start is confirmed, once the GPU went in and came back or after 3 minutes without
+# going in, always with the desktop up. A start that was held off says nothing about GC6: its count stays until the person clears it, or a
+# machine that hangs would hang at every second start. NVRAM is written only while the count is not zero.
+GC6=; case "$BA" in *" nvrmgc6=1 "*|*" nvrmgc6=2 "*) GC6=1;; esac
+gc6_status() { ioreg -r -k NVRMGC6Status -d1 -w0 2>/dev/null | sed -n 's/.*"NVRMGC6Status" = {\(.*\)}.*/\1/p' | head -1; }
+gc6_value() { printf '%s\n' "$1" | sed -n "s/.*\"$2\"=\"\{0,1\}\([A-Za-z0-9]*\).*/\1/p"; }
+gc6_count() { nvram nvrm-gc6-starts 2>/dev/null | awk -F'\t' '{print $2}'; }
+# $1 = the status, $2 = seconds with the same WindowServer. Answers yes, wait, held or none.
+gc6_decide() {
+  [ -n "$1" ] || { if [ "$2" -ge 180 ]; then echo none; else echo wait; fi; return; }
+  [ "$(gc6_value "$1" HeldOff)" != Yes ] || { echo held; return; }
+  [ "$(gc6_value "$1" State)" != lost ] || { echo wait; return; }
+  local in out; in=$(gc6_value "$1" Entries); out=$(gc6_value "$1" Exits)
+  if [ "${out:-0}" -ge 1 ] && [ "$2" -ge 60 ]; then echo yes
+  elif [ "${in:-0}" = 0 ] && [ "$2" -ge 180 ]; then echo yes
+  else echo wait; fi
+}
+gc6_ws=; gc6_since=0   # WindowServer, and since when
+# One look. Clears GC6 when there is nothing left to do in this start.
+gc6_look() {
+  [ -n "$GC6" ] || return 0
+  local st ws; st=$(gc6_status); ws=$(pgrep -x WindowServer | head -1)
+  [ -n "$ws" ] && [ "$ws" = "$gc6_ws" ] || gc6_since=$SECONDS; gc6_ws=$ws
+  case $(gc6_decide "$st" $((SECONDS - gc6_since))) in
+    held) diz "GC6: esta partida veio sem ele, pela protecao; a contagem fica"; GC6=;;
+    none) diz "GC6: o driver da NVIDIA nao responde por ele; a contagem fica"; GC6=;;
+    yes) GC6=; case "$(gc6_count)" in ''|%00) diz "GC6: nada a confirmar";;
+      *) nvram nvrm-gc6-starts=%00 2>/dev/null; nvram -s 2>/dev/null; diz "GC6 CONFIRMADO ($(gc6_count)): $st";; esac;;
+  esac
+}
+# What is left when the rest of this script is done: a look every 5 s, and every minute after the first 5 (the GPU can sleep for hours).
+gc6_rest() { while [ -n "$GC6" ]; do gc6_look; [ -n "$GC6" ] || break; if [ $SECONDS -lt 300 ]; then sleep 5; else sleep 60; fi; done; }
+
+[ -n "$XE$GC6" ] || exit 0
 D=/Library/XeGfx-G15/logs/$(date +%Y%m%d-%H%M%S); mkdir -p "$D"
 diz() { echo "$(date '+%T') $*" >> "$D/guarda.log"; }
+diz "boot-args:$BA"; diz "guardas: $(nvram -p | grep -E 'xegfx|nullmoth-nv|nvrm-gc6' | tr '\t\n' '= ')"
+[ -n "$XE" ] || { gc6_rest; chmod -R a+rX /Library/XeGfx-G15/logs; exit 0; }
 # a guarda de boot da NVIDIA contaria as quedas do WindowServer daqui contra a RTX e a desligaria no boot normal
 launchctl bootout system/com.nullmoth.bootguard 2>/dev/null
-diz "boot-args:$BA"; diz "guardas: $(nvram -p | grep -E 'xegfx|nullmoth-nv' | tr '\t\n' '= ')"
 kmutil showloaded 2>/dev/null | grep -vE 'com\.apple\.(iokit|driver|kpi|kec|filesystems)' > "$D/kexts.txt"
 s() { sysctl -n "$1" 2>/dev/null; }
 bons=0; ws0=; case "$BA" in *" xegfxboot=1 "*) NAT=1;; *) NAT=;; esac
@@ -25,9 +62,10 @@ for i in $(seq 1 720); do
     # zero e -s, nunca -d: apagar nao chega a NVRAM sem um desligamento limpo (N-283), e depois de um corte seco o boot seguinte subiria sem Metal
     [ "$bons" = 36 ] && { nvram xegfx-boot-starts=%00 2>/dev/null; nvram -s 2>/dev/null; diz "CONFIRMADO: area de trabalho no XeGfx por 3 min ($(nvram xegfx-boot-starts 2>/dev/null | tr '\t' '='))"
       # modo medida: sem as sondas a cada 5 s (dmesg, logs, sync) depois de confirmar o boot
-      [ -f /Library/XeGfx-G15/sem-sonda ] && { diz "sem-sonda: a guarda sai depois da confirmacao"; chmod -R a+rX /Library/XeGfx-G15/logs; exit 0; }; }
+      [ -f /Library/XeGfx-G15/sem-sonda ] && { diz "sem-sonda: a guarda sai depois da confirmacao"; gc6_rest; chmod -R a+rX /Library/XeGfx-G15/logs; exit 0; }; }
   fi
   ws0=$ws; [ $((i % 6)) = 0 ] && { cp /private/tmp/nvmtl*.log "$D/" 2>/dev/null
     ioreg -r -c XeGfxBoot -d1 > "$D/boot-nativo.txt" 2>/dev/null; ioreg -r -c XeGfxResident -d1 -w0 > "$D/residente.txt" 2>/dev/null; }
-  chmod -R a+rX /Library/XeGfx-G15/logs; sync; sleep 5
+  gc6_look; chmod -R a+rX /Library/XeGfx-G15/logs; sync; sleep 5
 done
+gc6_rest

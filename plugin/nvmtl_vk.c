@@ -8360,14 +8360,17 @@ static void nvmtl_at_collect(nvk_cmdbuf *c)   // the command buffer completed
     atomic_fetch_add(&g_at_stat[5], 1); if (g > 100000.) atomic_fetch_add(&g_at_stat[6], 1);
     if (c->at_load) { atomic_fetch_add(&g_at_stat[7], 1); atomic_fetch_add(&g_at_stat[8], sum / 1000); if (g > 0) atomic_fetch_add(&g_at_stat[9], (uint64_t)(g / 1000)); }
 }
-static void nvmtl_at_submit(const nvk_cmdbuf *c)
+static void nvmtl_at_submit(const nvk_cmdbuf *c) { atomic_fetch_add(&g_at_stat[3], 1); if (c->scr_e) atomic_fetch_add(&g_at_stat[4], 1); }
+static _Atomic uint64_t g_at_passes, g_at_no[8];   // all passes over a window; those no stand-in can take, by the first reason: already tiled, depth or stencil, multisampled, more than one colour, seen in another format, written by shaders, not 4 bytes a pixel, other
+static void nvmtl_at_say(uint32_t w, uint32_t h)   // each pass over a window, whether it can be taken or not
 {
-    const uint64_t n = atomic_fetch_add(&g_at_stat[3], 1) + 1; if (c->scr_e) atomic_fetch_add(&g_at_stat[4], 1);
-    if (!g_at_tell || !(n == 64 || n == 512 || !(n & 4095))) return;
-    uint64_t v[10]; for (int i = 0; i < 10; i++) v[i] = atomic_load(&g_at_stat[i]);
+    const uint64_t n = atomic_fetch_add(&g_at_passes, 1) + 1; if (!g_at_tell || !(n == 64 || n == 512 || !(n & 4095))) return;
+    uint64_t v[10], q[8]; for (int i = 0; i < 10; i++) v[i] = atomic_load(&g_at_stat[i]); for (int i = 0; i < 8; i++) q[i] = atomic_load(&g_at_no[i]);
 #define U(x) ((unsigned long long)(x))
-    nvlog_raw("window: %llu command buffers drew one (now %ux%u), %llu in tiles; passes: %llu clear it, %llu draw over it, %llu no stand-in can take; counted %llu, %llu would gain; "
-        "of those that draw over it: %llu counted, %llu Mpx painted, %llu us to gain", U(v[3]), c->scr_w, c->scr_h, U(v[4]), U(v[0]), U(v[1]), U(v[2]), U(v[5]), U(v[6]), U(v[7]), U(v[8] / 1000), U(v[9]));
+    nvlog_raw("window: %llu passes drew one (now %ux%u): %llu clear it, %llu draw over it, %llu no stand-in can take; %llu command buffers, %llu in tiles; counted %llu, %llu would gain; "
+        "of those that draw over it: %llu counted, %llu Mpx painted, %llu us to gain", U(n), w, h, U(v[0]), U(v[1]), U(v[2]), U(v[3]), U(v[4]), U(v[5]), U(v[6]), U(v[7]), U(v[8] / 1000), U(v[9]));
+    if (v[2]) nvlog_raw("window: not taken: %llu already tiled, %llu depth or stencil, %llu multisampled, %llu several colours, %llu another format, %llu written by shaders, %llu not 4 bytes a pixel, %llu other",
+        U(q[0]), U(q[1]), U(q[2]), U(q[3]), U(q[4]), U(q[5]), U(q[6]), U(q[7]));
 #undef U
 }
 // At the start of a pass: 1 when it draws into the stand-in. Copies back first when this pass needs the surface itself.
@@ -8380,7 +8383,13 @@ static int nvmtl_scr_pass(nvk_cmdbuf *c, const nvk_pass *ps, const nvk_pipeline 
     int ok = t && t->linear && !t->storage && !c->in_rp && ncol == 1 && cf[0] && p->samples <= 1 && !p->has_depth && !p->view_mask && ps->layers <= 1 && !ps->ds && !ps->res[0] && t->bpp == 4 && t->mtl_type == 2
         && !ps->col_level[0] && !ps->col_layer[0] && cf[0] == t->fmt && (!ps->colfmt[0] || ps->colfmt[0] == t->fmt)
         && ps->colw[0] == ps->w && ps->colh[0] == ps->h && t->w == ps->w && t->h == ps->h && (uint64_t)t->w * t->h >= (on >= 3 ? (unsigned)XG_AT_MIN : 1000000u) && nvmtl_hz_mode() <= 0;
-    if (on >= 3 && t && t->linear && c->scr_tsurf && (uint64_t)t->w * t->h >= (unsigned)XG_AT_MIN) atomic_fetch_add(&g_at_stat[!ok ? 2 : (ps->load & NVMTL_LOAD_COLOUR(0)) ? 1 : 0], 1);
+    if (on >= 3 && t && c->scr_tsurf && (uint64_t)t->w * t->h >= (unsigned)XG_AT_MIN) {
+        atomic_fetch_add(&g_at_stat[!ok ? 2 : (ps->load & NVMTL_LOAD_COLOUR(0)) ? 1 : 0], 1);
+        int why = ok ? -1 : !t->linear ? 0 : p->has_depth || ps->ds ? 1 : p->samples > 1 || ps->res[0] ? 2 : ncol != 1 || !cf[0] ? 3 : cf[0] != t->fmt || (ps->colfmt[0] && ps->colfmt[0] != t->fmt) ? 4 : t->storage ? 5 : t->bpp != 4 ? 6 : 7;
+        for (uint32_t i = 1; i < NVMTL_NCOL; i++) if (why < 0 && ps->col[i]) { why = 3; atomic_fetch_add(&g_at_stat[2], 1); }
+        if (why >= 0) atomic_fetch_add(&g_at_no[why], 1);
+        nvmtl_at_say(t->w, t->h);
+    }
     int uses = t && t == c->scr_dst;
     for (uint32_t i = 0; i < NVMTL_NCOL; i++) { if (i && ps->col[i]) { ok = 0; uses |= ps->col[i] == c->scr_dst; } if (ps->res[i] && ps->res[i] == c->scr_dst) uses = 1; }
     if (c->scr && ((uses && (!ok || c->self_early)) || c->scr_off)) nvmtl_vk_scr_drop(c);

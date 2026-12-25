@@ -151,5 +151,67 @@ t("mux: the answer in words", muxResult(mo, to: .nvidia).ok && muxResult(mi, to:
 let is1 = Release(version: "9.9.9", url: URL(string: "https://x")!, size: 1, sha: "0"), im = installScript(zip: "/x.zip", release: is1, signer: nil, action: "mux"), ii = installScript(zip: "/x.zip", release: is1, signer: nil)
 t("mux: the kexts' script", im.contains("instalar.sh mux 2>&1") && !im.contains("ensaio") && ii.contains("instalar.sh ensaio 2>&1; /bin/bash instalar.sh instalar 2>&1"))
 t("mux: nobody answered", muxUnanswered("x\n\nNo answer\ncode 2\n") && !muxUnanswered("x\ncode 0\n") && !muxUnanswered(""))
+// GC6 of the NVIDIA GPU
+func g6(_ d: [String: Any] = [:], args: [String] = ["nvrmgc6=1"], starts: UInt8 = 0, nvrm: Bool = true, guarded: Bool = true, laptop: Bool = true, none: Bool = false) -> GC6Facts {
+    GC6Facts(status: none ? nil : GC6Status(["Wanted": true, "State": "active", "Cut": "yes", "CutWhy": "", "CutNow": false, "Entries": 0, "Exits": 0, "Failures": 0, "Cuts": 0, "CutBusy": 0, "BackMs": 0, "HeldOff": false, "Why": ""].merging(d) { $1 }), args: args, laptop: laptop, nvrm: nvrm, guarded: guarded, starts: starts) }
+func g6t(_ f: GC6Facts) -> String { let l = gc6Line(f); return "\(l.status.rawValue): \(l.title.e) " + l.detail.map(\.e).joined(separator: " ") + (l.retry ? " [retry]" : "") }
+t("gc6: off", g6t(g6(args: [], none: true)) == "info: GC6 is off ")
+t("gc6: asked for, nobody answers", g6t(g6(none: true)).hasPrefix("warning: GC6 is asked for, but the NVIDIA driver does not answer"))
+t("gc6: awake, asleep, powered off", g6t(g6()) == "ok: GC6 is on: the NVIDIA GPU is awake " && g6t(g6(["State": "gc6"])) == "ok: NVIDIA GPU in GC6 " && g6t(g6(["State": "gc6", "CutNow": true])) == "ok: NVIDIA GPU powered off, in GC6 ")
+t("gc6: starting says nothing about the power yet", g6t(g6(["State": "starting", "Cut": "unavailable", "CutWhy": "not looked up yet"])) == "info: GC6 is on: getting ready ")
+t("gc6: no cut, with the reason", g6t(g6(["Cut": "unavailable", "CutWhy": "no power resource"])).hasSuffix("still powered, and saves less. Reason: no power resource") && g6t(g6(["Cut": "no"])).hasSuffix("still powered, and saves less.") && !g6t(g6()).contains("No power cut"))
+t("gc6: a cut that was not done", g6t(g6(["CutWhy": "the HDMI audio was in use"])).hasSuffix("Last power cut not done: the HDMI audio was in use"))
+t("gc6: counters", g6t(g6(["Entries": 5, "Exits": 4, "Failures": 1, "Cuts": 3, "CutBusy": 2, "BackMs": 1240])).contains("In 5, back 4, failed 1, with 3 power cuts. Last way back: 1240 ms. Power cut put off 2 times"))
+t("gc6: lost", g6t(g6(["State": "lost", "Why": "no answer"], starts: 1)) == "failure: The NVIDIA GPU did not come back from GC6. Restart the Mac. no answer")
+t("gc6: refused, says why and nothing about the power", g6t(g6(["State": "off", "Cut": "unavailable", "CutWhy": "no way", "Why": "this GPU does not support GC6"])) == "warning: GC6 is asked for, but not in use this GPU does not support GC6")
+t("gc6: the same reason is told once", g6t(g6(["Cut": "unavailable", "CutWhy": "no way", "Why": "no way"])).components(separatedBy: "no way").count == 2)
+t("gc6: held off, with the button until it is pressed", g6t(g6(["State": "off", "HeldOff": true], starts: 1)).contains("the Mac hung or went off at once. So this one came up without it. [retry]") && g6t(g6(["State": "off", "HeldOff": true], starts: 0)) == "warning: GC6 is off, by the start guard The next start tries it again." && g6t(g6(["State": "off", "HeldOff": true], starts: 0x80)).hasSuffix("[retry]"))
+t("gc6: a start not confirmed yet", g6t(g6(starts: 1)).contains("not confirmed yet") && !g6t(g6(starts: 0)).contains("not confirmed yet"))
+t("gc6: what is missing", gc6Needs(g6()).isEmpty && gc6Needs(g6(laptop: false)) == [.noGPU] && gc6Needs(g6(args: [], nvrm: false, guarded: false, none: true)) == [.kexts, .oldDriver, .key] && gc6Needs(g6(args: ["nvrmgc6=0"], none: true)) == [.key]
+  && gc6Needs(g6(none: true)) == [.restart] && gc6Needs(g6(nvrm: false)) == [.kexts] && gc6Needs(g6(args: ["nvrmgc6=2", "-nvoff"], none: true)) == [.nvidiaOff])
+t("gc6: turned on only when something can act on it", gc6CanTurnOn([.key]) && gc6CanTurnOn([.nvidiaOff, .key]) && !gc6CanTurnOn([.kexts, .key]) && !gc6CanTurnOn([.oldDriver]) && !gc6CanTurnOn([.noGPU]))
+let rmk = "nvregdwords=DynamicPowerManagement=3;DynamicPowerManagementVideoMemoryThreshold=0;Other=1"
+t("gc6: older arguments", gc6Old(["nvrmdynpm=2", "nvrtd3=1", "nvrtd3=0", rmk, "nvregdwords=Other=1", "nvrmgc6=1"]) == ["nvrmdynpm=2", "nvrtd3=1", rmk] && gc6Clean(["a", "nvrmdynpm=2", rmk, "nvregdwords=DynamicPowerManagement=3", "nvrtd3=0"]) == ["a", "nvregdwords=Other=1", "nvrtd3=0"])
+t("gc6: the report", { let r = gc6Report(g6(["CutResource": "PXP1"], starts: 1), owner: "X").joined(separator: "\n"); return r.contains("CutResource PXP1") && r.contains("nvrm-gc6-starts 1") && r.contains("power switched by X") && gc6Report(g6(args: [], laptop: false, none: true), owner: nil).isEmpty }())
+t("gc6: no readings while it sleeps or is lost", gc6Rest(true, nil)?.asleep == true && gc6Rest(nil, "gc6")?.asleep == true && gc6Rest(false, "lost")?.asleep == false && gc6Rest(true, "lost")?.asleep == false
+  && gc6Rest(false, "active") == nil && gc6Rest(nil, nil) == nil && gc6Rest(nil, "off") == nil)
+t("gc6: left in the EFI after a removal", gc6Left(["nvrmgc6=1"]).e.contains("nvrmgc6=1") && gc6Left([]).e.isEmpty)
+// the change in an EFI, in a folder
+let gt = NSTemporaryDirectory() + "gc6 test \(getpid())", go = gt + "/EFI/OC"; try! fm.createDirectory(atPath: go + "/Kexts", withIntermediateDirectories: true); fm.createFile(atPath: go + "/OpenCore.efi", contents: Data())
+func conf() -> Data { fm.contents(atPath: go + "/config.plist")! }
+func names() -> Set<String> { Set(try! fm.contentsOfDirectory(atPath: go)) }
+func put6(_ args: String) { for n in names().subtracting(["Kexts", "OpenCore.efi"]) { try! fm.removeItem(atPath: go + "/" + n) }; try! withMisc6(args).write(to: URL(fileURLWithPath: go + "/config.plist")) }
+func withMisc6(_ args: String) -> Data { let r = try! PropertyListSerialization.propertyList(from: efi(["Lilu.kext"], args: args), options: .mutableContainersAndLeaves, format: nil) as! NSMutableDictionary
+    (r["Misc"] as! NSMutableDictionary)["Boot"] = NSMutableDictionary(dictionary: ["ShowPicker": false]); return try! PropertyListSerialization.data(fromPropertyList: r, format: .xml, options: 0) }
+let clean6 = names().union(["config.plist"]); put6("keepsyms=1 nvrmdynpm=2 \(rmk)"); let ge = try! EFIFolder(URL(fileURLWithPath: gt))
+func turn(_ on: Bool) throws { try ge.applyGC6(try ge.planGC6(on: on)) }
+let c0 = conf(); try! turn(true)
+t("gc6 EFI: on, without the older arguments", ge.gc6 && ge.bootArgs == ["keepsyms=1", "nvregdwords=Other=1", "nvrmgc6=1"] && fm.contents(atPath: go + "/config.before-nvidia-gc6.plist") == c0)
+t("gc6 EFI: nothing else changed", { let a = try! PropertyListSerialization.propertyList(from: conf(), format: nil) as! NSDictionary, b = try! PropertyListSerialization.propertyList(from: c0, format: nil) as! NSDictionary; return a["Kernel"] as! NSDictionary == b["Kernel"] as! NSDictionary && a["Misc"] as! NSDictionary == b["Misc"] as! NSDictionary
+  && a.value(forKeyPath: "NVRAM.Delete") as! NSDictionary == ["7C436110-AB2A-4BBB-A880-FE41995C9F82": ["boot-args"]] }())
+t("gc6 EFI: on twice changes nothing", try! ge.planGC6(on: true).changes.isEmpty)
+let po = try! ge.planGC6(on: false); try! ge.applyGC6(po)
+t("gc6 EFI: off, byte for byte as before, nothing left", conf() == c0 && names() == clean6 && po.changes.contains { $0.e.contains("put back nvrmdynpm=2") })
+t("gc6 EFI: off without it changes nothing", try! ge.planGC6(on: false).changes.isEmpty)
+try! turn(true); try! String(decoding: conf(), as: UTF8.self).replacingOccurrences(of: "keepsyms=1", with: "keepsyms=1 alcid=3").write(toFile: go + "/config.plist", atomically: true, encoding: .utf8); try! turn(false)
+t("gc6 EFI: edited since: only the argument goes, the edit stays", ge.bootArgs == ["keepsyms=1", "alcid=3", "nvregdwords=Other=1"] && !fm.fileExists(atPath: go + "/nvidia-gc6.json"))
+put6("a nvrmgc6=2 b"); let gx = conf(); try! turn(true); t("gc6 EFI: another value gives way", ge.bootArgs == ["a", "b", "nvrmgc6=1"]); try! turn(false); t("gc6 EFI: off is off, also when it was on before the app", ge.bootArgs == ["a", "b"] && gx != conf())
+put6("a"); let stale = try! ge.planGC6(on: true); try! withMisc6("a b").write(to: URL(fileURLWithPath: go + "/config.plist"))
+t("gc6 EFI: changed after the preview: refused, untouched", (try? ge.applyGC6(stale)) == nil && conf() == withMisc6("a b") && names() == clean6)
+t("gc6 EFI: Vault refused, -nvoff told", (try? gc6Plan(efi([], args: "", vault: "Secure"), on: true)) == nil && (try! gc6Plan(efi([], args: "-nvoff"), on: true)).warnings.count == 1)
+// with the test EFI's own change, in both orders
+func layer() { try! ge.apply(EFIOptions(args: ["x=1"]), expected: try! ge.plan(EFIOptions(args: ["x=1"]))) }
+put6("a"); let l0 = conf(); layer(); try! turn(true)
+t("gc6 EFI: the test EFI is undone only after it", { do { try ge.undo(); return false } catch { return (error as? EFIError)?.text.e.contains("turn NVIDIA's GC6 off") == true } }())
+try! ge.withoutOurs(); t("gc6 EFI: rescue stick, GC6 last", conf() == l0 && names() == clean6)
+put6("a"); try! turn(true); layer(); try! ge.withoutOurs(); t("gc6 EFI: rescue stick, GC6 first", conf() == l0 && names() == clean6)
+put6("a nvrmgc6=1"); try! ge.withoutOurs(); t("gc6 EFI: rescue stick, GC6 by hand", ge.bootArgs == ["a"])
+put6("a"); let ro = conf(); try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: go); let wrote = (try? turn(true)) != nil; try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: go)
+t("gc6 EFI: a stick that cannot be written stays as it was", !wrote && conf() == ro && names() == clean6)
+try! turn(true); let was6 = (conf(), names()), kept = go + "/config.before-nvidia-gc6.plist"; _ = run("/usr/bin/chflags", ["uchg", kept]); let cut6 = (try? turn(false)) != nil; _ = run("/usr/bin/chflags", ["nouchg", kept])
+t("gc6 EFI: turning off that fails at the end stays on", !cut6 && conf() == was6.0 && names() == was6.1); try! turn(false)
+try! fm.createDirectory(atPath: go + "/nvidia-gc6.json", withIntermediateDirectories: true); let half = (try? turn(true)) != nil
+t("gc6 EFI: failed halfway: nothing stays behind", !half && conf() == ro && names() == clean6)
+try? fm.removeItem(atPath: gt)
 for f in [mt, mt + ".a"] { try? fm.removeItem(atPath: f) }
 exit(bad == 0 ? 0 : 1)

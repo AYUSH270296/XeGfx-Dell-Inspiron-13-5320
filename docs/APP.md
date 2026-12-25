@@ -81,7 +81,7 @@ It starts the Mac with a copy of your EFI, and adds two entries to the OpenCore 
 3. Type your password. It is used to read the EFI of the internal disk, which is not changed.
 4. Wait for the message that it is ready before you remove the stick.
 
-The app does not format the stick. An EFI already on it is kept as `EFI-old-<date>`. **Start the Mac from the stick once, while everything works**, so you know that it can.
+The app does not format the stick, and leaves GC6 of the NVIDIA GPU off on it. An EFI already on it is kept as `EFI-old-<date>`. **Start the Mac from the stick once, while everything works**, so you know that it can.
 
 ### Test EFI
 
@@ -127,9 +127,20 @@ This tab appears on laptops with an Intel and an NVIDIA GPU. It moves the built-
 3. A window on the built-in display asks if everything is right. Click **Stay on NVIDIA** within 30 seconds. Without an answer, the display goes back to the Intel GPU by itself. The window then says so, until you click **OK**.
 4. To go back, click **Turn the mux off**. A restart always begins on the Intel GPU.
 
-**Show the NVIDIA GPU in the menu bar** adds an item with core, memory and video usage. While the GPU sleeps in GC6 it says **GC6**. GC6 is in tests and comes in 0.3.1; until then you see the numbers. The layout and the colours work as in the Menu bar tab. Click it to turn the mux on or off from there.
+**Show the NVIDIA GPU in the menu bar** adds an item with core, memory and video usage. While the GPU sleeps in GC6 it says **GC6**. The layout and the colours work as in the Menu bar tab. Click it to turn the mux on or off from there.
 
 It has been tested on one laptop only. Save your work before the first try, and tell us in an issue how it went.
+
+### NVIDIA GC6 (beta)
+
+In the same tab. With it the NVIDIA GPU sleeps while no app uses it, and powers off where the laptop allows it. It is off by default and does not need a display mux.
+
+1. Read what is missing. **Install…** puts in the same two kexts as the Mux Switch. Restart.
+2. Click **Choose…** and pick a USB stick with a copy of your EFI. The app lists what will change: the boot argument `nvrmgc6=1`, and older arguments for the same that go out.
+3. Click **Turn on in this EFI…**, and restart from the stick.
+4. Leave the NVIDIA GPU unused for a few minutes, then look at the tab. It shows if the GPU sleeps, if its power is cut, and if not, why. The app cannot tell this before the first start with it.
+
+If the Mac hangs, restarts or shuts down before that start is confirmed, the next one comes up without GC6. The tab says so, and **Try again…** allows it at the next start. To go back, choose the EFI again and click **Turn off in this EFI…**: `config.plist` is again as it was, unless you edited it since. The steps by hand are in the [guide](INSTALL.md#gc6-for-the-nvidia-gpu-beta).
 
 ## If the Mac does not start
 
@@ -151,6 +162,7 @@ If the message says **FAILED**, the computer did not accept the change. Nothing 
 | Install, update or remove the driver | The driver's files in `/Library`, through the driver's script |
 | Test EFI, rescue stick | Only the USB stick or the folder you chose |
 | Turn on again, rescue entries | Two XeGfx values in NVRAM |
+| NVIDIA GC6 | `config.plist` on the USB stick or in the folder you chose, with a copy beside it. **Try again…** clears one value in NVRAM |
 | Mux Switch | Which GPU the built-in display uses, until the next start. **Install…** replaces two NullMoth kexts and keeps a copy |
 | Make the key | A folder only the administrator can write, `/Library/Application Support/XeGfx Setup Signing` |
 

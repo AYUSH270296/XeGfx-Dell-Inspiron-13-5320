@@ -51,7 +51,7 @@ import SwiftUI
             if failed, viewers == 0, !note.e.hasPrefix("Cancelled") { (NSApp.delegate as? AppDelegate)?.showMux() } }   // started from the menu bar, whose window is closed by now
     }
     /// NullMoth's two kexts from the XeGfx zip in place of the ones installed, or back again. Both take effect at the next start.
-    func kexts(_ put: Bool, signer: String) {
+    func kexts(_ put: Bool, signer: String, newerThan old: String = "0.2.9") {
         guard !busy else { return }
         busy = true; note = Loc("Baixando e instalando, leva uns minutos…", "Downloading and installing, this takes a few minutes…"); failed = false
         let ask = put ? L("O XeGfx Setup vai trocar duas kexts do NullMoth.", "XeGfx Setup will replace two of NullMoth's kexts.") : L("O XeGfx Setup vai repor as kexts do NullMoth.", "XeGfx Setup will put NullMoth's kexts back.")
@@ -64,10 +64,10 @@ import SwiftUI
                     case .own: throw EFIError("Escolha antes, na aba Instalar, o script que assina neste Mac.", "First choose this Mac's signing script, in the Install tab.")
                     case .refused: throw EFIError("O AMFI deste Mac recusaria estas kexts. Nada mudou.", "This Mac's AMFI would refuse these kexts. Nothing changed.") }
                     let r = try await latestRelease()
-                    guard isNewer(r.version, than: "0.2.9") else { throw EFIError("A última versão publicada, \(r.version), ainda não traz estas kexts.", "The newest release, \(r.version), does not have these kexts yet.") }
+                    guard isNewer(r.version, than: old) else { throw EFIError("A última versão publicada, \(r.version), ainda não traz estas kexts.", "The newest release, \(r.version), does not have these kexts yet.") }
                     let z = try await download(r); _ = try await Task.detached { try asRoot(installScript(zip: z.path, release: r, signer: own, action: "mux"), prompt: ask) }.value
                 } else { _ = try await Task.detached { try asRoot(muxBackScript, prompt: ask) }.value }
-                note = put ? Loc("Instaladas. Reinicie.", "Installed. Restart.") : Loc("Repostas. Reinicie.", "Put back. Restart.")
+                note = put ? Loc("Instaladas. Reinicie.", "Installed. Restart.") : Loc("Repostas. Reinicie.", "Put back. Restart.") + gc6Left(currentArgs())
             } catch { note = (error as? EFIError)?.text ?? Loc(error.localizedDescription); failed = true }
             busy = false; watch() }
     }
@@ -142,6 +142,7 @@ struct MuxView: View {
                 }
                 if !needs.isEmpty { GroupBox(L("O que falta para ativar", "What is missing to turn it on")) {
                     VStack(alignment: .leading, spacing: 10) { ForEach(Array(needs.enumerated()), id: \.offset) { _, n in need(n) } }.padding(6).frame(maxWidth: .infinity, alignment: .leading) } }
+                GC6Box()
                 if FileManager.default.fileExists(atPath: muxCopy) && !there {
                     HStack { Text(L("As kexts do NullMoth de antes estão guardadas.", "NullMoth's earlier kexts are kept.")).foregroundStyle(.secondary); Spacer(); Button(L("Repor…", "Put back…")) { askBack = true }.disabled(m.busy) } }
                 if m.state != nil { BarOptions(L("Mostrar a NVIDIA na barra de menus", "Show the NVIDIA GPU in the menu bar"), .rtx) }

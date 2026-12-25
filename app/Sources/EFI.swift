@@ -10,7 +10,8 @@ struct EFIOptions { var video = false, cores = false, nvidiaOff = false, nvidiaP
 struct EFIError: Error { let text: Loc; init(_ p: String, _ e: String) { text = Loc(p, e) } }
 struct EFIPlan { var config: Data, changes: [Loc], copyCores: Bool, args: [String], kexts: [Dropped] = [], copyRescue = false }   // kexts: the folders to copy
 
-private let appleGUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82", iGPUPath = "PciRoot(0x0)/Pci(0x2,0x0)"
+let appleGUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
+private let iGPUPath = "PciRoot(0x0)/Pci(0x2,0x0)"
 private let otherGPUKexts: Set = ["WhateverGreen.kext", "WhateverXe.kext", "NootedBlue.kext", "NootedGreen.kext", "XeGuC.kext", "XeGuCFirmware.kext"]
 private let otherGPUArgs = ["wex", "-wex", "igfx", "-igfx", "xeguc", "-xeguc", "-weg", "weg", "agdpmod=", "gfxrst="]
 let coresKext = "IntelHybridCores.kext", rescueTool = "XeGfxRescue.efi"
@@ -33,22 +34,40 @@ func setArg(_ list: [String], _ a: String) -> [String] {
     return a.contains("=") ? list.filter { !$0.hasPrefix(name + "=") } + [a] : list.contains(a) ? list : list + [a]
 }
 
-/// `present`: the bundles already in OC/Kexts, by path. `ours`: the version of IntelHybridCores inside the app; an older one there is replaced.
-func planEFI(_ data: Data, _ o: EFIOptions, coresPresent: Bool, present: [String: Bundle1] = [:], rescuePresent: Bool = false, ours: String? = nil) throws -> EFIPlan {
+/// An OpenCore config.plist that may be changed: not another file, and not one that a Vault protects.
+func openConfig(_ data: Data) throws -> (root: NSMutableDictionary, nvram: NSMutableDictionary, vars: NSMutableDictionary) {
     guard let root = try? PropertyListSerialization.propertyList(from: data, options: .mutableContainersAndLeaves, format: nil) as? NSMutableDictionary,
-          let kernel = root["Kernel"] as? NSMutableDictionary, let add = kernel["Add"] as? NSMutableArray,
-          let props = (root["DeviceProperties"] as? NSMutableDictionary)?["Add"] as? NSMutableDictionary,
-          let nvram = root["NVRAM"] as? NSMutableDictionary, let nvAdd = (nvram["Add"] as? NSMutableDictionary)?[appleGUID] as? NSMutableDictionary
+          let nvram = root["NVRAM"] as? NSMutableDictionary, let vars = (nvram["Add"] as? NSMutableDictionary)?[appleGUID] as? NSMutableDictionary
     else { throw EFIError("Este config.plist não parece ser do OpenCore.", "This config.plist does not look like OpenCore's.") }
     if let v = ((root["Misc"] as? NSDictionary)?["Security"] as? NSDictionary)?["Vault"] as? String, v != "Optional" {
         throw EFIError("Esta EFI usa Vault: mudar o config.plist impediria o boot.", "This EFI uses Vault: changing config.plist would stop it from booting.") }
+    return (root, nvram, vars)
+}
+func argList(_ vars: NSDictionary) -> [String] { (vars["boot-args"] as? String ?? "").split(separator: " ").map(String.init) }
+/// Writes the boot arguments, when they changed, and tells what went and what came.
+func putArgs(_ args: [String], _ nvram: NSMutableDictionary, _ vars: NSMutableDictionary, _ log: inout [Loc]) {
+    let before = argList(vars), gone = before.filter { !args.contains($0) }, new = args.filter { !before.contains($0) }
+    if !gone.isEmpty { log.append(Loc("boot-args: tirar ", "boot-args: remove ") + Loc(gone.joined(separator: " "))) }
+    if !new.isEmpty { log.append(Loc("boot-args: pôr ", "boot-args: add ") + Loc(new.joined(separator: " "))) }
+    guard gone.count + new.count > 0 else { return }
+    vars["boot-args"] = args.joined(separator: " ")
+    let del = nvram["Delete"] as? NSMutableDictionary ?? NSMutableDictionary(), l = del[appleGUID] as? NSMutableArray ?? NSMutableArray()
+    if !l.contains("boot-args") { l.add("boot-args"); del[appleGUID] = l; nvram["Delete"] = del
+        log.append(Loc("NVRAM > Delete: pôr boot-args, para os antigos não ficarem", "NVRAM > Delete: add boot-args, so that old ones do not stay")) }
+}
+
+/// `present`: the bundles already in OC/Kexts, by path. `ours`: the version of IntelHybridCores inside the app; an older one there is replaced.
+func planEFI(_ data: Data, _ o: EFIOptions, coresPresent: Bool, present: [String: Bundle1] = [:], rescuePresent: Bool = false, ours: String? = nil) throws -> EFIPlan {
+    let (root, nvram, nvAdd) = try openConfig(data)
+    guard let kernel = root["Kernel"] as? NSMutableDictionary, let add = kernel["Add"] as? NSMutableArray,
+          let props = (root["DeviceProperties"] as? NSMutableDictionary)?["Add"] as? NSMutableDictionary
+    else { throw EFIError("Este config.plist não parece ser do OpenCore.", "This config.plist does not look like OpenCore's.") }
     var log: [Loc] = [], copy = false
     func bundle(_ e: Any) -> String { ((e as? NSDictionary)?["BundlePath"] as? String ?? "") }
     func enabled(_ e: Any) -> Bool { (e as? NSDictionary)?["Enabled"] as? Bool ?? false }
     func disable(_ e: Any, _ name: String) { (e as? NSMutableDictionary)?["Enabled"] = false; log.append(Loc("Desligar \(name)", "Disable \(name)")) }
 
-    let before = (nvAdd["boot-args"] as? String ?? "").split(separator: " ").map(String.init)
-    var args = before.filter { !o.remove.contains($0) }
+    var args = argList(nvAdd).filter { !o.remove.contains($0) }
     let chosen = o.kexts.filter { !(o.video && otherGPUKexts.contains($0.name)) && !(o.cores && $0.name == coresKext) }
     let toCopy = chosen.filter { present[$0.name].map(\.version) != $0.bundles[0].version }
     try addKexts(add, chosen, present, &log)
@@ -105,15 +124,7 @@ func planEFI(_ data: Data, _ o: EFIOptions, coresPresent: Bool, present: [String
         if !rescuePresent { log.append(Loc("Copiar o \(rescueTool) para OC/Tools", "Copy \(rescueTool) to OC/Tools")) }
     }
     for a in o.args { args = setArg(args, a) }
-    let gone = before.filter { !args.contains($0) }, new = args.filter { !before.contains($0) }
-    if !gone.isEmpty { log.append(Loc("boot-args: tirar ", "boot-args: remove ") + Loc(gone.joined(separator: " "))) }
-    if !new.isEmpty { log.append(Loc("boot-args: pôr ", "boot-args: add ") + Loc(new.joined(separator: " "))) }
-    if gone.count + new.count > 0 {
-        nvAdd["boot-args"] = args.joined(separator: " ")
-        let del = nvram["Delete"] as? NSMutableDictionary ?? NSMutableDictionary(), l = del[appleGUID] as? NSMutableArray ?? NSMutableArray()
-        if !l.contains("boot-args") { l.add("boot-args"); del[appleGUID] = l; nvram["Delete"] = del
-            log.append(Loc("NVRAM > Delete: pôr boot-args, para os antigos não ficarem", "NVRAM > Delete: add boot-args, so that old ones do not stay")) }
-    }
+    putArgs(args, nvram, nvAdd, &log)
     return EFIPlan(config: try PropertyListSerialization.data(fromPropertyList: root, format: .xml, options: 0), changes: log, copyCores: copy, args: args, kexts: toCopy, copyRescue: o.rescue && !rescuePresent)
 }
 
@@ -165,7 +176,7 @@ private func copyTree(_ a: URL, _ b: URL) throws {
 
 struct EFIFolder {
     let oc: URL
-    private var config: URL { oc.appendingPathComponent("config.plist") }
+    var config: URL { oc.appendingPathComponent("config.plist") }
     private var backup: URL { oc.appendingPathComponent("config.before-xegfx-setup.plist") }
     private var record: URL { oc.appendingPathComponent("xegfx-setup.json") }
     private var cores: URL { oc.appendingPathComponent("Kexts/" + coresKext) }
@@ -202,7 +213,7 @@ struct EFIFolder {
     }
     var bootArgs: [String] {
         let r = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: config), format: nil)) as? NSDictionary
-        return ((r?.value(forKeyPath: "NVRAM.Add") as? NSDictionary)?[appleGUID] as? NSDictionary)?["boot-args"].flatMap { $0 as? String }?.split(separator: " ").map(String.init) ?? [] }
+        return ((r?.value(forKeyPath: "NVRAM.Add") as? NSDictionary)?[appleGUID] as? NSDictionary).map { argList($0) } ?? [] }
     func plan(_ chosen: EFIOptions) throws -> EFIPlan {
         var o = chosen; let here = present()
         if o.anchor {
@@ -247,7 +258,8 @@ struct EFIFolder {
         guard let r = try? JSONDecoder().decode(EFIRecord.self, from: Data(contentsOf: record)) else { throw EFIError("Não há o que desfazer aqui.", "There is nothing to undo here.") }
         let now = sha(try Data(contentsOf: config)), old = try Data(contentsOf: backup)
         guard sha(old) == r.original else { throw EFIError("A cópia de segurança foi alterada. Nada mudou.", "The backup was altered. Nothing changed.") }
-        guard now == r.written || now == r.original else { throw EFIError("O config.plist foi editado depois do app. Para não perder a edição, desfaça à mão com config.before-xegfx-setup.plist.",
+        guard now == r.written || now == r.original else { if gc6 { throw EFIError("Desligue antes o GC6 da NVIDIA nesta EFI, na aba Mux Switch.", "First turn NVIDIA's GC6 off in this EFI, in the Mux Switch tab.") }
+            throw EFIError("O config.plist foi editado depois do app. Para não perder a edição, desfaça à mão com config.before-xegfx-setup.plist.",
             "config.plist was edited after the app. To keep that edit, undo by hand with config.before-xegfx-setup.plist.") }
         try old.write(to: config, options: .atomic)
         guard try Data(contentsOf: config) == old else { throw EFIError("O que foi gravado não confere.", "What was written does not match.") }

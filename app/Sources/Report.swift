@@ -34,6 +34,7 @@ func reportText(_ d: Diagnosis) -> String {
     o += ["macOS    \(m.macOS) (\(m.build)) | \(m.smbios) | OpenCore \(m.openCore ?? "unknown")", "args     \(d.bootArgs.joined(separator: " "))"]
     o += d.modules.map { "module   \($0.id): \($0.level.rawValue)\($0.installed ? ", installed" : "")" }
     o.append("checks"); o += d.checks.map { "  [\($0.status.rawValue)] \($0.id): \($0.detail.e)" }
+    let g6 = gc6Report(readGC6Facts(), owner: gc6Owner()); if !g6.isEmpty { o.append("GC6 of the NVIDIA GPU"); o += g6 }
     let kexts = run("/usr/bin/kmutil", ["showloaded", "--list-only"]).out.split(separator: "\n").compactMap { l -> String? in
         guard let r = l.range(of: "(org\\.watchthelight|org\\.xegfx|com\\.nullmoth|io\\.github\\.rodgod-rr|as\\.vit9696\\.(Lilu|Whatever)|com\\.dhinakg\\.AMFIPass|org\\.b00t0x)[A-Za-z0-9.-]* \\([^)]*\\)", options: .regularExpression) else { return nil }
         return "  " + l[r] }

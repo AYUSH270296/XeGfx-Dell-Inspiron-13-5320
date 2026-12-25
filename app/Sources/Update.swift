@@ -106,10 +106,10 @@ let muxBackScript = "/bin/bash \(driverHome)/instalar.sh mux-voltar 2>&1", muxCo
 let removeScript = "/bin/bash \(driverHome)/instalar.sh voltar 2>&1"
 /// The two counts the driver's boot guards keep in NVRAM. "Off" here is the state that no longer retries by itself.
 func keptOff(boot: UInt8, panel: UInt8) -> Bool { boot & 0x80 != 0 && boot & 0x7f != 0 || panel & 0x80 != 0 && panel & 0x7f >= 2 }
-func driverKeptOff() -> Bool {
-    let e = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/options"); guard e != 0 else { return false }; defer { IOObjectRelease(e) }
-    func n(_ k: String) -> UInt8 { (IORegistryEntryCreateCFProperty(e, k as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data)?.first ?? 0 }
-    return keptOff(boot: n("xegfx-boot-starts"), panel: n("xeintelfb-starts")) }
+func nvramByte(_ k: String) -> UInt8 {
+    let e = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/options"); guard e != 0 else { return 0 }; defer { IOObjectRelease(e) }
+    return (IORegistryEntryCreateCFProperty(e, k as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data)?.first ?? 0 }
+func driverKeptOff() -> Bool { keptOff(boot: nvramByte("xegfx-boot-starts"), panel: nvramByte("xeintelfb-starts")) }
 let turnOnScript = "/usr/sbin/nvram xegfx-boot-starts=%00 xeintelfb-starts=%00 2>&1"
 /// macOS asks for the password; the app never sees it.
 func asRoot(_ script: String, prompt: String) throws -> String {

@@ -55,12 +55,11 @@ final class Sampler {
     private func readUse() -> [GPUReading] {
         let acc = accelerators()
         return machine.map { g in
-            let mine = acc.first { $0.pci == "\(g.vendor):\(g.spoofedID ?? g.id)" }, st = mine?.stats ?? [:]
+            let mine = acc.first { $0.pci == "\(g.vendor):\(g.spoofedID ?? g.id)" }, rest = mine?.rest, st = rest == nil ? mine?.stats ?? [:] : [:]
             func num(_ k: String) -> Double? { (st[k] as? NSNumber)?.doubleValue }
             var o = GPUReading(id: g.vendor + g.id, name: "\(["8086": "Intel", "10de": "NVIDIA", "1002": "AMD"][g.vendor] ?? g.vendor) \(g.family == "NVIDIA" || g.family == "AMD" ? "" : g.family) \(g.id)".replacingOccurrences(of: "  ", with: " "))
             o.use = num("Device Utilization %"); o.temp = num("Temperature(C)").flatMap { $0 > 0 ? $0 : nil }; o.vram = mine?.vram
-            if mine?.asleep == true {   // the driver keeps the last reading while the GPU sleeps, so it is not shown
-                o.use = 0; o.temp = nil; o.asleep = true; o.note = L("Dormindo.", "Asleep."); return o }
+            if let rest { o.asleep = rest.asleep; o.note = rest.note.shown; return o }
             if g.vendor == "8086", g.integrated {
                 let f = sys("debug.xegfx_freq")
                 o.mhz = field(f, "act").map(Int.init)
@@ -86,17 +85,17 @@ final class Sampler {
         guard let w = s?.split(separator: " "), let i = w.firstIndex(where: { $0 == k }), i + 1 < w.count else { return nil }
         return Double(w[i + 1])
     }
-    private func accelerators() -> [(pci: String, stats: [String: Any], vram: UInt64?, asleep: Bool)] {
+    private func accelerators() -> [(pci: String, stats: [String: Any], vram: UInt64?, rest: (asleep: Bool, note: Loc)?)] {
         var it: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &it) == 0 else { return [] }
         defer { IOObjectRelease(it) }
-        var out: [(pci: String, stats: [String: Any], vram: UInt64?, asleep: Bool)] = []
+        var out: [(pci: String, stats: [String: Any], vram: UInt64?, rest: (asleep: Bool, note: Loc)?)] = []
         while case let s = IOIteratorNext(it), s != 0 {
             defer { IOObjectRelease(s) }
             func up(_ k: String) -> Any? { IORegistryEntrySearchCFProperty(s, kIOServicePlane, k as CFString, kCFAllocatorDefault, IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) }
             let st = IORegistryEntryCreateCFProperty(s, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] ?? [:]
             let ven = UInt16(truncatingIfNeeded: le(up("vendor-id"))), dev = UInt16(truncatingIfNeeded: le(up("device-id")))
-            out.append(("\(hex4(ven)):\(hex4(dev))", st, ven == 0x8086 ? nil : (up("VRAM,totalMB") as? NSNumber).map { $0.uint64Value << 20 }, (up("NVRMGC6") as? NSNumber)?.boolValue ?? false))
+            out.append(("\(hex4(ven)):\(hex4(dev))", st, ven == 0x8086 ? nil : (up("VRAM,totalMB") as? NSNumber).map { $0.uint64Value << 20 }, gc6Rest((up("NVRMGC6") as? NSNumber)?.boolValue, (up("NVRMGC6Status") as? [String: Any])?["State"] as? String)))
         }
         return out
     }

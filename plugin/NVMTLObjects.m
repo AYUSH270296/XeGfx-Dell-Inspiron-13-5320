@@ -1063,6 +1063,18 @@ static NVMTLTexture *nvmtl_texbuf_make(NVMTLBuffer *b, MTLTextureDescriptor *d, 
           st ? "read/write" : "read", (unsigned long)offset, (__bridge void *)t);
     return t;
 }
+// What an import lies on, given back after it (nvmtl_vk_buffer_destroy_then).
+typedef struct { void *alias; IOSurfaceRef surf; } nvmtl_surf_pages;
+static void nvmtl_surf_pages_free(void *p, int later) {
+    (void)later; nvmtl_surf_pages *k = p;
+    nvmtl_vk_surface_unalias(k->alias); if (k->surf) CFRelease(k->surf);
+    free(k);
+}
+// the application's block: on this thread as in Metal, or, when the GPU had to finish first, on a queue that holds no lock of ours
+static void nvmtl_run_dealloc(void *p, int later) {
+    void (^d)(void) = (void (^)(void))CFBridgingRelease(p);
+    if (later) dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), d); else d();
+}
 @implementation NVMTLBuffer
 @dynamic sparseBufferTier;
 - (IOSurfaceRef)iosurface { return NULL; }
@@ -1235,13 +1247,18 @@ void nvmtl_vk_buffer_retire(nvk_buffer *b);
     if (_b.buf && nvmtl_trace_on()) nvtrace("BUFFREE 0x%llx len %zu", (unsigned long long)nvmtl_vk_buffer_address(&_b), _b.size);
     for (uint32_t k = 0; k < _nbpk; k++) nvmtl_vk_image_destroy(&_bpk[k].img);
     free(_bpk); _bpk = NULL; _nbpk = 0;
+    // newBufferWithBytesNoCopy: the caller gets the pointer and the length it gave, once the import over them is gone.
+    // They were read after the buffer had been cleared, so every caller got (NULL, 0) and its pages leaked.
+    nvk_buffer *over = _shadow.imported ? &_shadow : _b.imported ? &_b : NULL;
+    void (^d)(void *, NSUInteger) = _hostDealloc; _hostDealloc = nil;
+    void *const dp = _hostPtr ?: over ? over->map : _b.map; const NSUInteger dn = _hostLen ?: over ? over->size : _b.size;
+    if (d && over) { nvmtl_vk_buffer_destroy_then(over, nvmtl_run_dealloc, (void *)CFBridgingRetain([^{ d(dp, dn); } copy])); d = nil; }
     nvmtl_vk_buffer_retire(&_b); if (_shadow.buf) nvmtl_vk_buffer_retire(&_shadow);
     if (_swc) { nvmtl_swc_free((nvmtl_swc *)_swc); free(_swc); _swc = NULL; }
     if (_subHeap) { NVMTLHeap *h = _subHeap; NSUInteger c = _subCharge; _subHeap = nil; _subCharge = 0;
                     if (_subPlaced && c) { _subPlaced = NO; [h nvmtlGiveRange:_heapOffset length:c]; }
                     [h nvmtlReleaseSubAllocation:c]; }
-    if (_hostDealloc) { void (^d)(void *, NSUInteger) = _hostDealloc; _hostDealloc = nil;
-                        d(_hostPtr ?: _b.map, (NSUInteger)(_hostLen ?: _b.size)); } }
+    if (d) d(dp, dn); }
 - (MTLStorageMode)storageMode { return _storage; }
 - (void *)contents { nvmtl_buf_settle(self); if (_swc && _hostPtr) return _hostPtr; return _shadow.map ? _shadow.map : (_hostPtr ? _hostPtr : _b.map); }
 - (id<MTLHeap>)heap { return _heap ?: _subHeap; }
@@ -1765,7 +1782,10 @@ void nvmtl_texture_desc_swizzle(NVMTLTexture *t, MTLTextureDescriptor *d) {
     if (!_parent && _vramOn) { if (!nvmtl_ic_put(&_vramBuf)) nvmtl_vk_buffer_destroy(&_vramBuf); _vramOn = NO; }
     if (_tileOther.img) nvmtl_vk_image_destroy(&_tileOther);   // <wtl/>
     if (!_parent) nvmtl_vk_host_pages_drop(&_hostPages);
-    if (!_parent && _hostState > 0) { nvmtl_vk_buffer_destroy(&_hostBuf); _hostState = 0; }
+    if (!_parent && _hostState > 0) {   // the import can outlive this texture for a moment: its pages (the surface, the writable mapping) go after it
+        nvmtl_surf_pages *k = calloc(1, sizeof *k);
+        if (k) { k->alias = _hostAlias; _hostAlias = NULL; if (_surfOwned) { k->surf = _surf; _surfOwned = NO; } }
+        nvmtl_vk_buffer_destroy_then(&_hostBuf, k ? nvmtl_surf_pages_free : NULL, k); _hostState = 0; }
     if (!_parent && _hostAlias) { nvmtl_vk_surface_unalias(_hostAlias); _hostAlias = NULL; }
     if (_surfOwned && _surf) CFRelease(_surf);
     if (_subHeap) { NVMTLHeap *h = _subHeap; NSUInteger c = _subCharge; _subHeap = nil; _subCharge = 0;

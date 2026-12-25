@@ -46,4 +46,6 @@ git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-slab-map.patch"
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-wait-report.patch"
 # correcoes oficiais posteriores (dica de baixa latencia do GuC, desligada; saidas de cor; scratch; escalonador) e o clear rapido em MSAA de 8/16 bits
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-fixes-20261224.patch"
+# memoria importada que espera para morrer sai da lista dos envios seguintes (issue 21)
+git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-memory-unlist.patch"
 echo FIM

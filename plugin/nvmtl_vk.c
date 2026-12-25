@@ -153,6 +153,7 @@ static void (*pxe_set_points)(int);
 static void (*pxe_submit_list)(VkDevice, int, const VkDeviceMemory *, const uint8_t *);
 static void (*pxe_list_check)(int, uint64_t *);
 static void (*pxe_unname)(VkDevice, VkDeviceMemory);
+static void (*pxe_unlist)(VkDevice, VkDeviceMemory);   // no later execbuffer names this memory; NULL in an older Mesa
 static void *(*pxe_view_bo)(VkImageView);
 static int g_use_check;   // the mode last read is 2
 static _Atomic int g_named_any;   // a list was ever given: retired buffers must be unnamed
@@ -320,7 +321,11 @@ void nvmtl_heaps_dump(FILE *f, void (*emit)(void *, const char *));   /* NVMTLOb
 // submit that was in flight when the app freed it. vkDestroyBuffer releases the address at once, and NVK does not
 // wait for the GPU, so a per-frame buffer freed while a submit still stored through it was a page-table fault
 // attributed to whatever ran next. Same shape as the image grace and the page lifetime. NVMTL_BUFFER_GRACE=0 turns it off.
-typedef struct nvmtl_bgrace { nvk_buffer b; nvmtl_pl_node life; } nvmtl_bgrace;
+// An imported buffer (the pages of an IOSurface or of the application) adds one rule: the pages must outlive the import.
+// ANV names every memory of the process in every execbuffer and i915 takes a userptr's pages at the first one, so an
+// import that waits here after its pages were unmapped failed the next submission of the whole process with EFAULT: the
+// queue was lost, and WindowServer with it (issue 21). `then` gives the pages back once the import is gone.
+typedef struct nvmtl_bgrace { nvk_buffer b; nvmtl_pl_node life; void (*then)(void *, int); void *arg; } nvmtl_bgrace;
 static nvmtl_pl_state g_bg; static pthread_mutex_t g_bg_lock = PTHREAD_MUTEX_INITIALIZER;
 static int nvmtl_buffer_grace_on(void)
 {
@@ -1216,6 +1221,7 @@ static int nvmtl_vk_initialize(void)
             pxe_list_check = (void (*)(int, uint64_t *))dlsym(g_lib, "xegfx_anv_list_check");
             pxe_view_bo = (void *(*)(VkImageView))dlsym(g_lib, "xegfx_anv_view_bo");
             pxe_unname = (void (*)(VkDevice, VkDeviceMemory))dlsym(g_lib, "xegfx_anv_memory_unname");
+            pxe_unlist = (void (*)(VkDevice, VkDeviceMemory))dlsym(g_lib, "xegfx_anv_memory_unlist");
         }
         else { nvlog("vk: %s has no vkGetInstanceProcAddr", NVMTL_ICD_LIB); dlclose(g_lib); g_lib = NULL; }
     } else {
@@ -9898,7 +9904,8 @@ int nvmtl_vk_submit_finish(nvmtl_inflight *f)
 
 static void nvmtl_vk_buffer_destroy_body(nvk_buffer *b);
 static __thread int t_grace_reaping;   /* set while the grace reap destroys: the death was recorded at the app's free */
-void nvmtl_vk_buffer_destroy(nvk_buffer *b)
+void nvmtl_vk_buffer_destroy(nvk_buffer *b) { nvmtl_vk_buffer_destroy_then(b, NULL, NULL); }
+void nvmtl_vk_buffer_destroy_then(nvk_buffer *b, void (*then)(void *, int), void *arg)
 {
     const uint64_t t0 = nvmtl_perf_now();
     const size_t n = b ? b->size : 0;
@@ -9907,17 +9914,20 @@ void nvmtl_vk_buffer_destroy(nvk_buffer *b)
         if (g) {
             nvmtl_fx_note_buffer_gone(b, (b->pool ? NVMTL_FX_POOLED : 0) | (b->placed ? NVMTL_FX_PLACED : 0));
             nvmtl_live_relabel(b, NVMTL_LV_DYING);
-            g->b = *b; memset(b, 0, sizeof *b);
+            // nobody promised to keep these pages: no later submission may ask the kernel for them
+            if (b->imported && !then && b->mem && pxe_unlist) pxe_unlist(g_dev, (VkDeviceMemory)b->mem);
+            g->b = *b; memset(b, 0, sizeof *b); g->then = then; g->arg = arg;
             nvmtl_pl_stamp(&g->life, g_cmd_submitted);
             pthread_mutex_lock(&g_bg_lock); nvmtl_pl_made(&g_bg);
             const int now = nvmtl_pl_release(&g_bg, &g->life, __atomic_load_n(&g_cmd_finished_seq, __ATOMIC_ACQUIRE), 0);
             pthread_mutex_unlock(&g_bg_lock);
-            if (now) { t_grace_reaping = 1; nvmtl_vk_buffer_destroy_body(&g->b); t_grace_reaping = 0; free(g); }
+            if (now) { t_grace_reaping = 1; nvmtl_vk_buffer_destroy_body(&g->b); t_grace_reaping = 0; free(g); if (then) then(arg, 0); }
             nvmtl_perf_note(NVP_BUFDEL, t0, n);
             return;
         }
     }
     nvmtl_vk_buffer_destroy_body(b);
+    if (then) then(arg, 0);
     nvmtl_perf_note(NVP_BUFDEL, t0, n);
 }
 // Graced buffers whose last possible reader has completed are destroyed now (called where the completed sequence advances).
@@ -9926,7 +9936,7 @@ static void nvmtl_buffer_grace_reap(void)
     nvmtl_pl_node *due; unsigned n;
     pthread_mutex_lock(&g_bg_lock); n = nvmtl_pl_reap(&g_bg, __atomic_load_n(&g_cmd_finished_seq, __ATOMIC_ACQUIRE), &due); pthread_mutex_unlock(&g_bg_lock);
     t_grace_reaping = 1;
-    while (due) { nvmtl_pl_node *e = due; due = e->cool; nvmtl_bgrace *g = (nvmtl_bgrace *)((char *)e - offsetof(nvmtl_bgrace, life)); nvmtl_vk_buffer_destroy_body(&g->b); free(g); }
+    while (due) { nvmtl_pl_node *e = due; due = e->cool; nvmtl_bgrace *g = (nvmtl_bgrace *)((char *)e - offsetof(nvmtl_bgrace, life)); nvmtl_vk_buffer_destroy_body(&g->b); if (g->then) g->then(g->arg, 1); free(g); }
     t_grace_reaping = 0;
     if (n && (g_bg.reaped & 0xFFF) < n) nvlog("vk: buffer grace: %llu freed buffers destroyed after their submits completed so far, %llu held now",
                                             (unsigned long long)g_bg.reaped, (unsigned long long)g_bg.ncool);

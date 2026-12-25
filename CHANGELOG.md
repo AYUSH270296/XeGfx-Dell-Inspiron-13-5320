@@ -4,6 +4,14 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 
 ## rodgod-rr, next version (not released)
 
+- **WindowServer no longer loses the GPU when a surface goes away while the GPU is busy** ([#21](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/21): the desktop restarted when System Settings was opened).
+  A texture over an IOSurface uses the surface's own pages. When it was freed with a submission in flight, the driver kept its import of those pages until the GPU was done, but let go of the surface at once.
+  Mesa names every memory of the process in each submission, so the next one asked the kernel for pages that were no longer mapped: `errno 14`, `VK_ERROR_DEVICE_LOST`, and CoreAnimation aborts WindowServer.
+  The surface is now released after the import, and an import that waits to be freed is left out of later submissions. 0.3.0 keeps the last 24 surfaces for 1.5 seconds, which hides this most of the time.
+  Reproduced on the G15 in a test program of ours (`g15/medir/solta-superficie.m`), not in WindowServer: with 30 surfaces freed per round 0.3.0's plugin failed 6 rounds of 6, and the new one none of 6; the kernel's messages are those of the report. Not confirmed on that laptop yet.
+- **`newBufferWithBytesNoCopy:` gives the memory back to the app.** Its deallocator was called with a NULL pointer and length 0, so an app that frees by that pointer leaked every such buffer (36 of 36 in the test; now none).
+  It is also called only after the GPU has finished with the pages: before, freeing them early could fail the next submission in the same way.
+- The kernel's line about pages it could not take (`userptr hold: prepare`) is now printed up to 8 times per process, not 8 times per boot.
 - **The GPU is now taken down before a sleep and brought up after it by default** (it needed `xegfxpm=1` in 0.3.0; `xegfxpm=0` turns it off).
   This is what keeps the GPU from being lost when macOS wakes by itself during a sleep (issue 6). On the G15, a night of 7.4 hours on battery in Deep Idle: down and up nine times, most of them
   maintenance wakes followed by another sleep, no GPU lost, no failed submission, and the same battery use as a night without it (about 1 W). On the ASUS ROG of issue 6 (`46a6`): three sleeps on AC, no GPU lost;
@@ -13,10 +21,10 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   The driver told WindowServer that the screen takes pictures of the panel's size only, whatever the mode. In a scaled mode macOS therefore composed into a picture of its own and copied it whole at the end of each frame:
   2.8 ms or more per frame on the G15 with the 3840x2160 desktop, and none in 1920x1080. With the switch the answer gives the mode's size, as Apple's Tiger Lake driver does. The copy is gone, and WindowServer
   now draws straight into the X-tiled screen, which is faster per pixel. GPU time per frame on the G15 (16 EU, 3840x2160 desktop, 60 Hz, one run each way in the same boot): moving a window 8.5 -> 4.0 ms,
-  changing its content 9.5 -> 5.6 ms, resizing it 25.2 -> 16.3 ms (33 -> 47 frames per second). In the panel's own size the answer is the same as before, byte for byte. Not tried yet through a sleep or in long use.
+  changing its content 9.5 -> 5.6 ms, resizing it 25.2 -> 16.3 ms (33 -> 47 frames per second). In the panel's own size the answer is the same as before, byte for byte. One sleep in Deep Idle with it on came back well. Not tried yet in long use.
 - **A larger desktop (`xeintelfbhidpi=1`) no longer shakes after a sleep** on display 12. Deep Idle puts the display in DC9, which takes the pipe's scaler, and the driver gave back everything but that:
   on the G15 the first sleep with the 3840x2160 desktop came back with a shaking picture, until the resolution was changed. Display 13 already had it. The plane's address, lost the same way, is given back too.
-  The change is tested against a model of the registers; **the sleep itself has not been repeated yet**.
+  The change is tested against a model of the registers, and the same sleep was repeated once on the G15 (3 minutes): the log shows the scaler lost and given back, and the picture was right.
 - **What S3 takes from the built-in panel is given back** ([#15](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/15)). S3 cuts the display's power, and the log of that XPS shows what the driver did not write back: the period of the
   backlight's PWM (zero, so no light), the delays of the panel's power sequencer, the set-up of the port's PHY and the cursor's control register. They are now saved on the way down, whatever power state macOS asks for first,
   and written on the way up in i915's order, each one only if it differs. The PHY and the cursor are touched only after a power cut, which the power sequencer's delays show, so Deep Idle gets no new write:

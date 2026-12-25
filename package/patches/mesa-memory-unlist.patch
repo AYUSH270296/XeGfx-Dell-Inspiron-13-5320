@@ -1,0 +1,29 @@
+--- a/src/intel/vulkan/i915/anv_device.c
++++ b/src/intel/vulkan/i915/anv_device.c
+@@ -476,6 +476,8 @@
+ xegfx_anv_list_check(int on, uint64_t stats[4]);
+ __attribute__((visibility("default"))) void
+ xegfx_anv_memory_unname(VkDevice _device, VkDeviceMemory _mem);
++__attribute__((visibility("default"))) void
++xegfx_anv_memory_unlist(VkDevice _device, VkDeviceMemory _mem);
+ 
+ /* the BO behind an image view, as an identity for how == 2 */
+ __attribute__((visibility("default"))) void *
+@@ -545,4 +547,17 @@
+    mem->xe_named = false;
+    simple_mtx_unlock(&device->mutex);
+ }
++
++/* The memory is on its way out and waits for the submissions in flight: no later one lists it. For an imported host
++ * pointer whose pages may be unmapped meanwhile: i915 takes them at the first execbuf that names the object, and fails
++ * that execbuf with EFAULT when they are gone. */
++void
++xegfx_anv_memory_unlist(VkDevice _device, VkDeviceMemory _mem)
++{
++   ANV_FROM_HANDLE(anv_device, device, _device);
++   ANV_FROM_HANDLE(anv_device_memory, mem, _mem);
++   simple_mtx_lock(&device->mutex);
++   list_delinit(&mem->link);
++   simple_mtx_unlock(&device->mutex);
++}
+ #endif

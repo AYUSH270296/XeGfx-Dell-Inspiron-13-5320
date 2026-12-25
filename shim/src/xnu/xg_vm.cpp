@@ -317,10 +317,17 @@ xg_vm_x_hold_user(unsigned long long uaddr, unsigned int npages, int writable, u
 	if (md == nullptr)
 		return nullptr;
 	if ((ret = md->prepare()) != kIOReturnSuccess) {
-		/* N-283: WindowServer's execbuffer gets EFAULT; this says whether wiring the range is what fails */
-		if (OSIncrementAtomic(&xg_vm_hold_logs) < 8)
-			xg_printf("xegfx: userptr hold: prepare 0x%x for 0x%llx + %u pages (pid %d)\n", ret, uaddr, npages,
-			    proc_selfpid());
+		/* the execbuffer fails with EFAULT (N-283, issue 21): the process no longer maps this range. Eight lines a
+		 * boot were gone before WindowServer's turn came: the first 8 of a process, 64 processes' worth */
+		static volatile SInt32 last_pid, of_pid;
+		int pid = proc_selfpid();
+
+		if (last_pid != pid) {
+			last_pid = pid;
+			of_pid = 0;
+		}
+		if (OSIncrementAtomic(&of_pid) < 8 && OSIncrementAtomic(&xg_vm_hold_logs) < 512)
+			xg_printf("xegfx: userptr hold: prepare 0x%x for 0x%llx + %u pages (pid %d)\n", ret, uaddr, npages, pid);
 		md->release();
 		return nullptr;
 	}

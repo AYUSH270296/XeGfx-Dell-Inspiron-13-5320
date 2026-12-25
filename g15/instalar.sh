@@ -5,7 +5,7 @@
 #   sudo bash g15/instalar.sh ensaio        monta a colecao nova numa pasta temporaria; nao troca nada
 #   sudo bash g15/instalar.sh instalar      backup, copia, assina (com ASSINA=<script>, ou ad hoc se nao houver) e refaz a colecao auxiliar
 #   sudo bash g15/instalar.sh plugin        so troca o plugin Metal e as bibliotecas (nao mexe nos kexts); vale em qualquer boot
-#   sudo bash g15/instalar.sh mux           BETA: troca os kexts NVRM e NVRMFB do NullMoth 3.3 a 3.4.1 pelos que acendem a tela do notebook pelo mux
+#   sudo bash g15/instalar.sh mux           BETA: troca os kexts NVRM e NVRMFB do NullMoth 3.3 a 3.4.1 pelos que acendem a tela do notebook pelo mux e tem o GC6 (nvrmgc6=1)
 #   sudo bash g15/instalar.sh mux-voltar    repoe os kexts do NullMoth que estavam antes
 #   sudo bash g15/instalar.sh voltar        tira tudo e repoe o que havia antes do XeGfx (com a EFI do XeGfx, a UHD fica sem aceleracao)
 #   sudo PACOTE=<pasta de um pacote anterior> bash g15/instalar.sh instalar   volta so a versao
@@ -79,38 +79,55 @@ voltar() {
 aviso_boots() { awk -v up="$1" '($1=="xegfx-boot-starts" || $1=="xeintelfb-starts") && $2!="%00" && $2!="%80" {l=l " -d " $1; if ($2!="%01") v=1}
   END { if (l=="") exit; if (!v && up<300) print "Este boot ainda nao foi confirmado: espere ate 5 minutos ligado antes de reiniciar."
         else print "AVISO: ha boots contados como travados; sem isto o proximo pode subir sem Metal:\n  sudo nvram" l }'; }
-# BETA, mux: so o binario dos dois kexts do NullMoth muda; o Info.plist, o NVAccel, o NVRMAGDC e o plugin oficiais ficam.
+# BETA, mux e GC6: so o binario dos dois kexts do NullMoth muda, e no Info.plist do NVRM entram as bibliotecas que o binario novo pede; o NVAccel, o NVRMAGDC e o plugin oficiais ficam.
 NK="NVRM NVRMFB"; NG=$BASE/nullmoth-antes; NMV=$RAIZ/Library/NullMoth/driver-version
 uuid() { otool -l "$1" 2>/dev/null | awk '/^ *uuid /{print $2; exit}'; }   # nao muda ao assinar
-mux_nosso() { local k; for k in $NK; do [ -n "$(uuid "$EXT/$k.kext/Contents/MacOS/$k")" ] && [ "$(uuid "$EXT/$k.kext/Contents/MacOS/$k")" = "$(uuid "$N/$k")" ] || return 1; done; }
-mux_repoe() { local k; for k in $NK; do rm -rf "$EXT/$k.kext.novo"; ditto "$NG/$k.kext" "$EXT/$k.kext.novo" && tira "$EXT/$k.kext" && mv "$EXT/$k.kext.novo" "$EXT/$k.kext" || return 1; done; }
+mux_nosso() { local k; mux_libs "$EXT/NVRM.kext/Contents/Info.plist" confere || return 1; for k in $NK; do [ -n "$(uuid "$EXT/$k.kext/Contents/MacOS/$k")" ] && [ "$(uuid "$EXT/$k.kext/Contents/MacOS/$k")" = "$(uuid "$N/$k")" ] || return 1; done; }
+# OSBundleLibraries of the package's NVRM that the installed Info.plist ($1) does not name are added to it; with a second argument, only looked for
+mux_libs() { local p=$N/NVRM-Info.plist k v; [ -f "$p" ] || return 0
+  while read -r k v; do /usr/libexec/PlistBuddy -c "Print :OSBundleLibraries:$k" "$1" >/dev/null 2>&1 && continue
+    [ -z "${2:-}" ] && /usr/libexec/PlistBuddy -c "Add :OSBundleLibraries:$k string $v" "$1" >/dev/null || return 1
+  done < <(/usr/libexec/PlistBuddy -c 'Print :OSBundleLibraries' "$p" | sed -n 's/^ *\([A-Za-z0-9._-]*\) = \(.*\)$/\1 \2/p'); }
+# kexts of an earlier package of ours: only they have these arguments, up to NullMoth 3.4.1
+mux_velho() { grep -q nvfbmuxpanel "$1/NVRMFB.kext/Contents/MacOS/NVRMFB" 2>/dev/null && grep -q nvrmmux "$1/NVRM.kext/Contents/MacOS/NVRM" 2>/dev/null; }
+# GC6: zero, never -d alone: a deletion does not always reach NVRAM. A new driver, or none, starts the count of unconfirmed starts again.
+gc6_zera() { [ -z "$RAIZ" ] || return 0; case "$(nvram nvrm-gc6-starts 2>/dev/null)" in ''|*%00) ;; *) nvram nvrm-gc6-starts=%00; nvram -s;; esac 2>/dev/null; return 0; }
+gc6_aviso() { case " $(sysctl -n kern.bootargs) " in *" nvrmgc6="*) echo "O boot-arg nvrmgc6 continua na EFI. $1 Tire-o.";; esac; }
+# $1 = the folder of the copies to put back
+mux_repoe() { local k; for k in $NK; do rm -rf "$EXT/$k.kext.novo"; ditto "$1/$k.kext" "$EXT/$k.kext.novo" && tira "$EXT/$k.kext" && mv "$EXT/$k.kext.novo" "$EXT/$k.kext" || return 1; done; }
 mux() {
-  local k v; N=$PACOTE/nullmoth-mux; [ -d "$N" ] || { echo "este pacote nao traz os kexts do mux"; exit 1; }
+  local k v guarda=$NG; N=$PACOTE/nullmoth-mux; [ -d "$N" ] || { echo "este pacote nao traz os kexts do mux"; exit 1; }
   [ -d "$EXT/XeGfx.kext" ] || { echo "o XeGfx nao esta instalado: use instalar antes"; exit 1; }
   for k in $NK NVAccel; do [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$EXT/$k.kext/Contents/Info.plist" 2>/dev/null)" = "com.nullmoth.$k" ] \
     || { echo "falta o $k do NullMoth: instale antes o NullMoth 3.4.1. Nada foi trocado."; exit 1; }; done
   v=$(cat "$NMV" 2>/dev/null); case "$v" in 3.3|3.4|3.4.1) ;; *) echo "o NullMoth instalado e '${v:-desconhecido}'; estes kexts sao para o 3.3, 3.4 e 3.4.1. Nada foi trocado."; exit 1;; esac
   mux_nosso && { echo "os kexts do mux ja estao instalados"; return 0; }
-  # a copia e sempre do que esta instalado agora; uma copia de antes (NullMoth atualizado depois) vai para retirados
-  rm -rf "$NG.novo"; mkdir -p "$NG.novo"
+  # a copia e sempre do que esta instalado agora; uma copia de antes (NullMoth atualizado depois) vai para retirados.
+  # Over an earlier package of ours the copy of NullMoth's own stays, and this one is only for undoing a failure.
+  if mux_velho "$EXT" && [ -d "$NG/NVRM.kext" ] && [ -d "$NG/NVRMFB.kext" ]; then guarda=$NG.troca; fi
+  rm -rf "$NG.novo" "$NG.troca"; mkdir -p "$NG.novo"
   for k in $NK; do ditto "$EXT/$k.kext" "$NG.novo/$k.kext" && diff -r "$EXT/$k.kext" "$NG.novo/$k.kext" >/dev/null || { echo "copia do $k falhou. Nada foi trocado."; exit 1; }; done
   cp -p "$KC" "$NG.novo/" && cmp -s "$KC" "$NG.novo/$(basename "$KC")" || { echo "copia da colecao falhou. Nada foi trocado."; exit 1; }
-  tira "$NG" && mv "$NG.novo" "$NG" || { echo "nao guardei a copia. Nada foi trocado."; exit 1; }
+  tira "$guarda" && mv "$NG.novo" "$guarda" || { echo "nao guardei a copia. Nada foi trocado."; exit 1; }
   for k in $NK; do rm -rf "$EXT/$k.kext.novo"; ditto "$EXT/$k.kext" "$EXT/$k.kext.novo" && cp "$N/$k" "$EXT/$k.kext.novo/Contents/MacOS/$k" && chmod 755 "$EXT/$k.kext.novo/Contents/MacOS/$k" \
-    || { rm -rf "$EXT/NVRM.kext.novo" "$EXT/NVRMFB.kext.novo"; echo "preparo do $k falhou. Nada foi trocado."; exit 1; }; done
-  for k in $NK; do tira "$EXT/$k.kext" && mv "$EXT/$k.kext.novo" "$EXT/$k.kext" || { mux_desfaz "troca do $k"; exit 1; }; done
-  assina_itens "$EXT/NVRM.kext" "$EXT/NVRMFB.kext" || { mux_desfaz "assinatura"; exit 1; }
-  monta "$EXT" com "$KC.g15-new" && mv -f "$KC.g15-new" "$KC" || { mux_desfaz "colecao"; exit 1; }
+    && { [ $k != NVRM ] || mux_libs "$EXT/$k.kext.novo/Contents/Info.plist"; } || { rm -rf "$EXT/NVRM.kext.novo" "$EXT/NVRMFB.kext.novo"; echo "preparo do $k falhou. Nada foi trocado."; exit 1; }; done
+  for k in $NK; do tira "$EXT/$k.kext" && mv "$EXT/$k.kext.novo" "$EXT/$k.kext" || { mux_desfaz "troca do $k" "$guarda"; exit 1; }; done
+  assina_itens "$EXT/NVRM.kext" "$EXT/NVRMFB.kext" || { mux_desfaz "assinatura" "$guarda"; exit 1; }
+  monta "$EXT" com "$KC.g15-new" && mv -f "$KC.g15-new" "$KC" || { mux_desfaz "colecao" "$guarda"; exit 1; }
+  [ "$A" -ef "$BASE" ] || install -m 755 -o root -g wheel "$A/instalar.sh" "$A/guarda.sh" "$BASE/" || echo "AVISO: guarda.sh nao foi atualizado: reinstale o XeGfx antes de usar o nvrmgc6"   # confirms the starts with GC6
+  rm -rf "$NG.troca"; gc6_zera
   sync; echo "Kexts do mux instalados (BETA). Para ligar: boot-args xegfxmux=1 nvfbmuxpanel=1 nvrmmux=1 nvrmacpibl=1 (antes num pendrive). Reinicie; depois: sudo $BASE/xegfx-mux nvidia"
+  ! grep -q nvrmgc6 "$N/NVRM" || echo "GC6 da NVIDIA (BETA, desligado): boot-arg nvrmgc6=1, antes num pendrive. Para desligar, tire o boot-arg."
   echo "Voltar: sudo bash $BASE/instalar.sh mux-voltar (se o Mac nao subir, use antes o boot-arg -nvoff)"
 }
-mux_desfaz() { echo "$1: desfazendo"; mux_repoe && tira "$NG" && echo "ficaram os kexts do NullMoth de antes; a colecao em uso nao foi trocada" || echo "NAO consegui repor: rode mux-voltar antes de reiniciar"; }
+mux_desfaz() { echo "$1: desfazendo"; mux_repoe "$2" && tira "$2" && echo "ficaram os kexts do NullMoth de antes; a colecao em uso nao foi trocada" || echo "NAO consegui repor: rode mux-voltar antes de reiniciar"; }
 mux_voltar() {
   [ -d "$NG/NVRM.kext" ] && [ -d "$NG/NVRMFB.kext" ] || { echo "sem copia em $NG: nada a desfazer"; exit 1; }
-  mux_repoe || { echo "ERRO ao repor os kexts; a copia continua em $NG"; exit 1; }
+  mux_repoe "$NG" || { echo "ERRO ao repor os kexts; a copia continua em $NG"; exit 1; }
   if [ -z "$RAIZ" ] && monta "$EXT" com "$KC.g15-new"; then mv -f "$KC.g15-new" "$KC"; tira "$NG"; echo "NullMoth de antes reposto. Reinicie."
   else cp -p "$NG/$(basename "$KC")" "$KC.g15-new" && mv -f "$KC.g15-new" "$KC" || { echo "ERRO ao repor a colecao; a copia continua em $NG"; exit 1; }
-    echo "NullMoth de antes e a colecao da copia repostos. Se outro kext (XeGfx) foi atualizado depois dela, reinstale-o. A copia continua em $NG."; fi; sync
+    echo "NullMoth de antes e a colecao da copia repostos. Se outro kext (XeGfx) foi atualizado depois dela, reinstale-o. A copia continua em $NG."; fi
+  gc6_zera; gc6_aviso "Sem estes kexts ele nao faz nada."; sync
 }
 assina_itens() {
   for i in "$@"; do xattr -cr "$i"; chown -R root:wheel "$i"; chmod -R go-w,a+rX "$i"; done
@@ -174,6 +191,6 @@ case "$ACAO" in
     sync; echo "plugin trocado: $(cat "$PACOTE/VERSAO")";;
   mux) raiz; [ -z "$RAIZ" ] || { echo "mux so no sistema rodando"; exit 1; }; confere_pacote; confere_assina; mux;;
   mux-voltar) raiz; mux_voltar;;
-  voltar) raiz; voltar; [ -n "$RAIZ" ] || estado;;
+  voltar) raiz; voltar; ! mux_velho "$EXT" || { echo "Os kexts do mux continuam: para tira-los, sudo bash $BASE/instalar.sh mux-voltar"; gc6_aviso "Sem o XeGfx ninguem confirma as partidas, e o GC6 se desliga sozinho."; }; [ -n "$RAIZ" ] || estado;;
   *) sed -n 2,14p "$0"; exit 1;;
 esac

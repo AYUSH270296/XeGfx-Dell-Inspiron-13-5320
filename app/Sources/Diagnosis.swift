@@ -12,17 +12,23 @@ struct Diagnosis: Codable {
 // What is known per model. Only results from a real machine go here; everything else stays experimental.
 private let gpuKnown: [String: (Level, String, String)] = [
     "a78b": (.recommended, "testada todos os dias num Dell G15 5530", "in daily use on a Dell G15 5530"),
-    "46a8": (.recommended, "confirmada na 0.1.6 num Vivobook 15", "confirmed with 0.1.6 on a Vivobook 15"),
+    "46a8": (.recommended, "confirmada em dois notebooks, o último relato na 0.3.0", "confirmed on two laptops, the latest report with 0.3.0"),
     "9a49": (.reported, "um relato de uso, na 0.1.5", "one working report, with 0.1.5"),
-    "46a6": (.reported, "dois relatos de uso, o último na 0.2.2-beta.1", "two working reports, the latest with 0.2.2-beta.1"),
+    "46a6": (.reported, "quatro relatos de uso, o último na 0.3.0", "four working reports, the latest with 0.3.0"),
     "a7a0": (.reported, "dois relatos de uso, o último na 0.2.2-beta.1", "two working reports, the latest with 0.2.2-beta.1"),
     "46a3": (.reported, "um relato de uso, numa 0.2.2-beta.1 modificada", "one working report, with a modified 0.2.2-beta.1")]
 private let cpuKnown: [(String, Level, String, String)] = [
     ("i5-13450HX", .recommended, "testado todos os dias", "in daily use"),
     ("i9-13900H", .reported, "há relato de uso", "reported by a user"), ("i7-12700F", .reported, "há relato de uso", "reported by a user"),
     ("i5-1235U", .reported, "há relato de uso", "reported by a user"), ("i7-1265U", .reported, "há relato de uso", "reported by a user"),
-    ("i5-12450H", .reported, "há relato de uso", "reported by a user")]
+    ("i5-12450H", .reported, "há relato de uso", "reported by a user"), ("i5-12500H", .reported, "há relato de uso", "reported by a user"),
+    ("i5-1335U", .reported, "há relato de uso", "reported by a user"), ("358H", .reported, "há relato de uso", "reported by a user")]
 let knownArgs = ["xegfx", "-xegfx", "xeintelfb", "-xeintelfb", "-xefb", "hc", "-hc", "nv", "-nvrm", "-nvoff", "-nvkms", "amfi", "ctrsmt", "-wegnoegpu", "ipc_control_port_options"]
+
+/// IntelHybridCores is built for one macOS: on another one Lilu does not start it. An unknown version (0) counts as good.
+let coresMacOS = 26
+func macMajor(_ m: Machine) -> Int { Int(m.macOS.split(separator: ".").first ?? "") ?? 0 }
+func coresFit(_ m: Machine) -> Bool { [0, coresMacOS].contains(macMajor(m)) }
 
 func modules(_ m: Machine, kexts: Set<String>) -> [Module] {
     var g = Module(id: "xegfx", name: "XeGfx", level: .unsupported, reason: Loc("nenhuma GPU Intel compatível", "no supported Intel GPU"), installed: kexts.contains("org.watchthelight.XeGfx"))
@@ -36,6 +42,7 @@ func modules(_ m: Machine, kexts: Set<String>) -> [Module] {
     if m.cpu.hybrid {
         let k = cpuKnown.first { c in m.cpu.name.split(separator: " ").contains { $0 == c.0 } }
         h.level = k?.1 ?? .experimental; h.reason = k.map { Loc($0.2, $0.3) } ?? Loc("processador nunca testado", "this CPU was never tested")
+        if !coresFit(m) { h.level = .unsupported; h.reason = Loc("só funciona no macOS \(coresMacOS)", "works on macOS \(coresMacOS) only") }
     }
     return [g, h]
 }
@@ -70,7 +77,7 @@ func diagnose() -> Diagnosis {
 
     // the computer
     add("gpu", Loc("GPU compatível", "Supported GPU"), video.level == .unsupported ? .failure : video.level == .caution || video.level == .experimental ? .warning : .ok, video.reason)
-    let major = Int(m.macOS.split(separator: ".").first ?? "") ?? 0
+    let major = macMajor(m)
     add("macos", "macOS", major == 26 ? .ok : major == 15 ? .warning : .failure, "\(m.macOS) (\(m.build))" + (major == 26 ? "" : major == 15 ? Loc(": só dois relatos", ": two reports only") : Loc(": nunca testado", ": never tested")))
     add("opencore", "OpenCore", m.openCore == nil ? .warning : .ok, m.openCore.map { Loc($0) } ?? Loc("versão não informada (ExposeSensitiveData)", "version not exposed (ExposeSensitiveData)"))
     var csr: UInt32 = 0; _ = csr_get_active_config(&csr)
@@ -82,7 +89,8 @@ func diagnose() -> Diagnosis {
     let bad = ["WhateverGreen", "WhateverXe", "NootedBlue", "NootedGreen", "XeGuC", "NMXGPU", "NMXAccel"].filter(has)
     add("conflicts", Loc("Kexts em conflito", "Conflicting kexts"), bad.isEmpty ? .ok : .failure, bad.isEmpty ? Loc("nenhum", "none") : Loc(bad.joined(separator: ", ")))
     if has("CpuTopologyRebuild") {
-        add("ctr", "CpuTopologyRebuild", args.contains("ctrsmt=off") ? .info : .warning, Loc("use o IntelHybridCores no lugar dele (issue 7)", "use IntelHybridCores in its place (issue 7)")) }
+        add("ctr", "CpuTopologyRebuild", args.contains("ctrsmt=off") ? .info : .warning, coresFit(m) ? Loc("use o IntelHybridCores no lugar dele (issue 7)", "use IntelHybridCores in its place (issue 7)")
+            : Loc("pode causar panic (issue 7); o IntelHybridCores só existe para o macOS \(coresMacOS)", "can cause panics (issue 7); IntelHybridCores exists for macOS \(coresMacOS) only")) }
 
     let g6 = readGC6Facts()
     if g6.laptop, gc6On(args) || g6.status?.heldOff == true { let l = gc6Line(g6); add("gc6", Loc("GC6 da NVIDIA", "NVIDIA GC6"), l.status, l.title) }
@@ -106,7 +114,7 @@ func diagnose() -> Diagnosis {
     if cores.installed {
         let s = sys("debug.hc_selftest") ?? ""
         add("cores", "IntelHybridCores", s.hasPrefix("ok") ? .ok : .warning, s.isEmpty ? Loc("sem resposta", "no answer") : Loc(String(s.prefix(60))))
-    } else if m.cpu.hybrid { add("cores", "IntelHybridCores", .info, Loc("não instalado", "not installed")) }
+    } else if m.cpu.hybrid && coresFit(m) { add("cores", "IntelHybridCores", .info, Loc("não instalado", "not installed")) }
     r.passed = !r.checks.contains { $0.status == .failure }
     return r
 }

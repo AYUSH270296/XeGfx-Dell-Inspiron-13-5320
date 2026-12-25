@@ -938,7 +938,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if (fMuxOn) { MuxAux a; xifbMuxSinkRead(a, fMuxSink); }
     }
     // xifb_lost.h: what a sleep with the power cut takes from the panel's side, given back only where it differs. gRestore is
-    // debug.xefb_restore: 1 power sequencer and PWM period, 2 the port's PHY, 4 the cursor, 8 display 12's bus credits and line time
+    // debug.xefb_restore: 1 power sequencer and PWM period, 2 the port's PHY, 4 the cursor, 8 display 12's bus credits and line time, 16 only says what else changed
     XifbPhy fPhyKept = {}; XifbPwrSeq fSeqKept = {}; uint32_t fLostSeq = 0, fLostPhy = 0, fLostSeqN = 0, fLostPhyN = 0, fLostCurN = 0;
     struct LostIo { XeGfxIntelFramebuffer *f; uint32_t rd(uint32_t r) { return f->rd(r); } void wr(uint32_t r, uint32_t v) { f->wr(r, v); } };
     uint32_t pwmReg() { return fBlPeriod && !fBlAux.kind ? fBlCtl : 0; }
@@ -1090,7 +1090,8 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         }
         if (const uint32_t sc = xifbScalerRestore(lost, s.sc)) XIFBLOG("panel: the scaler was lost in the sleep (%02x), given back: %08x size %08x", sc, rd(XIFB_PS_CTRL), rd(XIFB_PS_SIZE));
         if (const uint32_t pi = gRestore & 8 ? xifbPipe12Restore(lost, s.p12) : 0) XIFBLOG("panel: bus credits and line time lost in the sleep (%x), given back: %08x %08x", pi, rd(kXifbPipe12[0]), rd(kXifbPipe12[1]));
-        for (unsigned i = 0; i < 14; i++) if (const uint32_t v = rd(kPnlOther[i]); v != s.other[i] && fOtherLogs < 28) { fOtherLogs++; XIFBLOG("panel: %05x is %08x after the sleep, was %08x: left as it is", kPnlOther[i], v, s.other[i]); }
+        // for a report: after a power cut only, or when asked for (16). An ordinary sleep changes three of them, with no harm known
+        if (cut || gRestore & 16) for (unsigned i = 0; i < 14; i++) if (const uint32_t v = rd(kPnlOther[i]); v != s.other[i] && fOtherLogs < 28) { fOtherLogs++; XIFBLOG("panel: %05x is %08x after the sleep, was %08x: left as it is", kPnlOther[i], v, s.other[i]); }
         // port clock on (same PLL), transcoder clock, transcoder function set up but not enabled
         wr(0x164280, rd(0x164280) & ~(1u << 10)); wr(0x46140, s.clk); wr(0x60400, s.func & ~(1u << 31));
         // sink: D0, then the link settings the firmware chose
@@ -2770,7 +2771,7 @@ SYSCTL_INT(_debug, OID_AUTO, xefb_colour_us, CTLFLAG_RD | CTLFLAG_LOCKED, &XeGfx
 SYSCTL_INT(_debug, OID_AUTO, xefb_scaler_fix, CTLFLAG_RW | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gScalerFix, 0,
            "display 13, at the next change of size: 1 underrun recovery off, 2 programmed pipe slots, 4 plane slots");
 SYSCTL_INT(_debug, OID_AUTO, xefb_restore, CTLFLAG_RW | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gRestore, 0,
-           "after a sleep, give back what the display lost, and only that: 1 panel power sequencer and backlight period, 2 the port's PHY, 4 the cursor, 8 display 12's bus credits and line time (default 7; boot-arg xeintelfbrestore)");
+           "after a sleep, give back what the display lost, and only that: 1 panel power sequencer and backlight period, 2 the port's PHY, 4 the cursor, 8 display 12's bus credits and line time; 16 says in the log what else changed (default 7; boot-arg xeintelfbrestore)");
 SYSCTL_INT(_debug, OID_AUTO, xefb_down_wait_ms, CTLFLAG_RW | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gDownWaitMs, 0,
            "longest wait, ms, for WindowServer to blank the display before the framebuffer powers down (0: no wait)");
 int XeGfxIntelFramebuffer::powerCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req)

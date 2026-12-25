@@ -32,6 +32,9 @@ import SwiftUI
         let a = CommandLine.arguments
         if let i = a.firstIndex(of: "--tab"), i + 1 < a.count { Nav.shared.tab = Int(a[i + 1]) ?? 0 }
         Bar.all.forEach { $0.apply() }
+        // opened by macOS for a bar that cannot be shown now (the driver was taken out): no window at every login
+        if atLogin && !inBar && Bar.all.contains(where: { $0.p.on }) { NSApp.terminate(nil); return }
+        LoginItem.shared.atStart()
         if !(inBar && (atLogin || CommandLine.arguments.contains("--bar"))) { showWindow() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { !inBar }

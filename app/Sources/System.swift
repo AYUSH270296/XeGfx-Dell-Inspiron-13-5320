@@ -1,7 +1,7 @@
 import Foundation
 import IOKit
 
-let appVersion = "0.3.0"
+let appVersion = "0.3.1"
 /// English unless the user chose Portuguese in the app.
 var pt: Bool { UserDefaults.standard.string(forKey: "language") == "pt" }
 var numberLocale: Locale { Locale(identifier: pt ? "pt_BR" : "en_US") }
@@ -122,4 +122,12 @@ func readMachine() -> Machine {
     let oc = run("/usr/sbin/nvram", ["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:opencore-version"])
     if oc.code == 0 { m.openCore = oc.out.split(separator: "\t").last.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } }
     return m
+}
+
+/// What to do about opening at login. The bar is only there while the app runs, so with a bar the app opens at login, unless the
+/// user turned that off. At a start it is done once only: who takes the app out in System Settings must not find it there again.
+enum LoginStep { case none, add, remove }
+func loginStep(bar: Bool, refused: Bool, done: Bool, starting: Bool, enabled: Bool) -> LoginStep {
+    if starting { return bar && !refused && !done && !enabled ? .add : .none }
+    return bar ? (refused || enabled ? .none : .add) : (enabled ? .remove : .none)
 }

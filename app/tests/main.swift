@@ -12,6 +12,15 @@ t("issue 6 laptop", lv(mac("46a6", "12th Gen Intel(R) Core(TM) i7-12700H", hybri
 t("issue 16 laptop", lv(mac("a7a0", "13th Gen Intel(R) Core(TM) i9-13900H", hybrid: true)) == [.reported, .reported])
 t("issue 14 laptop", lv(mac("46a3", "12th Gen Intel(R) Core(TM) i5-12450H", hybrid: true)) == [.reported, .reported])
 t("i7-12700H is not the i7-12700F", lv(mac("46a6", "x i7-12700F", hybrid: true))[1] == .reported)
+for (v, l) in [("26.7.3", Level.recommended), ("15.8.4", .unsupported), ("27.0", .unsupported)] { var m = mac("a78b", "13th Gen Intel(R) Core(TM) i5-13450HX", hybrid: true); m.macOS = v
+    t("IntelHybridCores on macOS \(v)", lv(m) == [.recommended, l]) }
+t("Panther Lake's CPU is known", lv(mac("a78b", "Intel(R) Core(TM) Ultra X7 358H", hybrid: true))[1] == .reported)
+for (n, bar, refused, done, starting, enabled, want) in [
+    ("bar turned on: opens at login", true, false, false, false, false, LoginStep.add), ("bar on since an earlier version", true, false, false, true, false, .add),
+    ("taken out in System Settings: left out", true, false, true, true, false, .none), ("turned off in the app: left out", true, true, true, false, false, .none),
+    ("already there", true, false, true, false, true, .none), ("last bar turned off: taken out", false, false, true, false, true, .remove),
+    ("no bar at a start: untouched", false, false, false, true, true, .none), ("no bar, not there", false, false, false, false, false, .none)] {
+    t("login: " + n, loginStep(bar: bar, refused: refused, done: done, starting: starting, enabled: enabled) == want) }
 t("Comet Lake refused", lv(mac("9bc4", "Intel(R) Core(TM) i7-10750H CPU", hybrid: false)) == [.unsupported, .unsupported])
 t("no Intel GPU", lv(Machine()) == [.unsupported, .unsupported])
 let me = NSUserName(), sn = services("IOPlatformExpertDevice").first?["IOPlatformSerialNumber"] as? String ?? ""

@@ -106,7 +106,7 @@ func barCells(_ i: [BarItem], _ r: Reading) -> [(BarItem, String)] {
 @MainActor final class BarPrefs: ObservableObject {
     static let shared = BarPrefs("bar", ["cpu.use", "cpu.temp"]), rtx = BarPrefs("rtxBar", ["rtx.core", "rtx.mem", "rtx.video"])
     private let d = UserDefaults.standard, key: String
-    @Published var on: Bool { didSet { d.set(on, forKey: key + "On"); changed() } }
+    @Published var on: Bool { didSet { d.set(on, forKey: key + "On"); changed(); if on != oldValue { DispatchQueue.main.async { MainActor.assumeIsolated { LoginItem.shared.barSwitched() } } } } }
     @Published var linear: Bool { didSet { d.set(linear, forKey: key + "Linear"); changed() } }
     @Published var colored: Bool { didSet { d.set(colored, forKey: key + "Colored"); changed() } }
     /// Item id to "#RRGGBB"; an item that is not here has its original colour.
@@ -276,17 +276,50 @@ final class BarPicture: NSImageView {
     @objc private func picked(_ c: NSColorPanel) { if let id, let h = c.color.hex { prefs.colors[id] = h } }
 }
 
+/// Opening at login, for the bar: see loginStep().
+@MainActor final class LoginItem: ObservableObject {
+    static let shared = LoginItem()
+    @Published private(set) var on = SMAppService.mainApp.status == .enabled
+    @Published private(set) var note = Loc("")
+    private let d = UserDefaults.standard
+    private var bar: Bool { BarPrefs.shared.on || BarPrefs.rtx.on }
+    func atStart() { step(true) }
+    func barSwitched() { step(false) }
+    func choose(_ v: Bool) { d.set(!v, forKey: "loginOff"); set(v) }
+    func look() { on = SMAppService.mainApp.status == .enabled; if on { note = Loc("") } }
+    private func step(_ starting: Bool) {
+        look()
+        switch loginStep(bar: bar, refused: d.bool(forKey: "loginOff"), done: d.bool(forKey: "loginDone"), starting: starting, enabled: on) {
+        case .none: if !bar { note = Loc("") }
+        case .add: set(true)
+        case .remove: set(false) }
+    }
+    private func set(_ v: Bool) {
+        note = Loc("")
+        if v && !Bundle.main.bundlePath.contains("/Applications/") {
+            note = Loc("Para a barra voltar depois de reiniciar, mova o app para a pasta Aplicativos.", "For the bar to come back after a restart, move the app to the Applications folder."); return }
+        do { if v { try SMAppService.mainApp.register(); d.set(true, forKey: "loginDone") } else { try SMAppService.mainApp.unregister() } } catch { note = Loc(error.localizedDescription) }
+        on = SMAppService.mainApp.status == .enabled
+        if v && SMAppService.mainApp.status == .requiresApproval { note = Loc("Autorize em Ajustes > Geral > Itens de Início.", "Allow it in Settings > General > Login Items.") }
+    }
+}
+
 /// The choices of one group of items, the same in the two tabs.
 struct BarOptions: View {
     let title: String, bar: Bar
     @ObservedObject var p: BarPrefs
     @ObservedObject var feed = Feed.shared
+    @ObservedObject private var login = LoginItem.shared
     init(_ title: String, _ bar: Bar) { self.title = title; self.bar = bar; p = bar.p }
 
     var body: some View {
         let all = bar.items, chosen = barCells(all.filter { p.items.contains($0.id) }, feed.reading)
             VStack(alignment: .leading, spacing: 16) {
-                Toggle(title, isOn: $p.on).toggleStyle(.switch).font(.title3.bold())
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(title, isOn: $p.on).toggleStyle(.switch).font(.title3.bold())
+                    Toggle(L("Abrir no login, só na barra", "Open at login, in the bar only"), isOn: Binding(get: { login.on }, set: { login.choose($0) })).disabled(!p.on)
+                    if p.on, !login.note.shown.isEmpty { Text(login.note.shown).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+                }
                 GroupBox(L("Prévia", "Preview")) {
                     HStack(spacing: 16) {
                         if chosen.isEmpty { Text(L("Escolha pelo menos um item.", "Choose at least one item.")).foregroundStyle(.secondary) }
@@ -327,33 +360,13 @@ struct BarOptions: View {
                         }
                     }.padding(6)
                 }
-            }.onAppear { feed.open() }.onDisappear { feed.close(); ColorChoice.shared.close() }
+            }.onAppear { feed.open(); login.look() }.onDisappear { feed.close(); ColorChoice.shared.close() }
             .onChange(of: p.colored) { v in if !v { ColorChoice.shared.close() } }
     }
 }
 
 struct BarSettings: View {
-    @ObservedObject private var p = BarPrefs.shared
-    @ObservedObject private var rtx = BarPrefs.rtx
-    @State private var login = SMAppService.mainApp.status == .enabled
-    @State private var note = ""
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                BarOptions(L("Mostrar na barra de menus", "Show in the menu bar"), .shared)
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(L("Abrir no login, só na barra", "Open at login, in the bar only"), isOn: Binding(get: { login }, set: setLogin)).disabled(!p.on && !Bar.rtx.active)
-                    if !note.isEmpty { Text(note).font(.callout).foregroundStyle(.orange) }
-                }
-            }.padding(20)
-        }
-    }
-    private func setLogin(_ v: Bool) {
-        note = ""
-        if v && !Bundle.main.bundlePath.contains("/Applications/") { note = L("Mova o app para a pasta Aplicativos antes.", "Move the app to the Applications folder first."); return }
-        do { if v { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { note = error.localizedDescription }
-        login = SMAppService.mainApp.status == .enabled
-        if v && SMAppService.mainApp.status == .requiresApproval { note = L("Autorize em Ajustes > Geral > Itens de Início.", "Allow it in Settings > General > Login Items.") }
+        ScrollView { BarOptions(L("Mostrar na barra de menus", "Show in the menu bar"), .shared).padding(20) }
     }
 }

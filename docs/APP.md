@@ -88,7 +88,7 @@ The app does not format the stick, and leaves GC6 of the NVIDIA GPU off on it. A
 Here you try an EFI with XeGfx or IntelHybridCores from a USB stick, without touching the one that works.
 
 1. Copy your working EFI to a FAT32 stick, and choose the stick in the app. In the working EFI, list `boot-args` under `NVRAM` > `Delete`, or the normal boot inherits the stick's.
-2. Choose what to prepare: XeGfx, IntelHybridCores (for CPUs with P and E cores; it takes the place of CpuTopologyRebuild, and an older version of itself on the stick is replaced), the rescue entries, and the NVIDIA driver off for the first test.
+2. Choose what to prepare: XeGfx, IntelHybridCores (for CPUs with P and E cores, on macOS 26 only; it takes the place of CpuTopologyRebuild, and an older version of itself on the stick is replaced), the rescue entries, and the NVIDIA driver off for the first test.
 3. Read **What will change**. The list follows each choice.
 4. Click **Prepare the stick…**, restart, and choose the stick in the computer's boot menu.
 
@@ -116,7 +116,7 @@ IntelHybridCores is loaded. Intel GPU usage needs XeGfx 0.2.0 or later. An NVIDI
 3. Choose the layout. **Condensed** puts everything together in two rows. **Linear** gives each item its own place.
 4. For colours, turn on **Coloured names** and click the dot of an item. **Original colours** undoes your choices.
 
-Click an item to see the graphs, and right-click it for the menu. **Open at login, in the bar only** needs the app in the Applications folder.
+Click an item to see the graphs, and right-click it for the menu. With the bar on, the app also opens at login, in the bar only, so the bar is there after a restart. This needs the app in the Applications folder. **Open at login, in the bar only** turns it off, here or in the Mux Switch tab.
 
 ## Mux Switch (beta)
 

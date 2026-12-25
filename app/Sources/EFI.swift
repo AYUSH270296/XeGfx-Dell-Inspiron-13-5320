@@ -105,7 +105,7 @@ func planEFI(_ data: Data, _ o: EFIOptions, coresPresent: Bool, present: [String
             if i < lilu { add.removeObject(at: i); add.insert(e, at: lilu); log.append(Loc("Mover o \(coresKext) para depois do Lilu", "Move \(coresKext) after Lilu")) }
         } else {
             add.insert(NSMutableDictionary(dictionary: ["Arch": "x86_64", "BundlePath": coresKext, "Comment": "github.com/rodgod-rr/IntelHybridCores", "Enabled": true,
-                "ExecutablePath": "Contents/MacOS/IntelHybridCores", "MaxKernel": "", "MinKernel": "22.0.0", "PlistPath": "Contents/Info.plist"]), at: lilu + 1)
+                "ExecutablePath": "Contents/MacOS/IntelHybridCores", "MaxKernel": "", "MinKernel": "25.0.0", "PlistPath": "Contents/Info.plist"]), at: lilu + 1)
             log.append(Loc("Acrescentar o \(coresKext) depois do Lilu", "Add \(coresKext) after Lilu"))
         }
         if !coresPresent { copy = true; log.append(Loc("Copiar o \(coresKext) para OC/Kexts", "Copy \(coresKext) to OC/Kexts")) }

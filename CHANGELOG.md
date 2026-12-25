@@ -10,6 +10,10 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   To go back, take the boot argument out. See [the guide](docs/INSTALL.md#gc6-for-the-nvidia-gpu-beta).
 - **XeGfx Setup: NVIDIA GC6 in the Mux Switch tab.** It shows the state, the counters, what is missing and why the power is not cut, and turns GC6 on and off in the EFI of a USB stick or a copy,
   with the earlier `config.plist` kept beside it. The rescue stick is made with GC6 off.
+- **XeGfx Setup: the menu bar comes back after a restart.** The choice was kept, but nothing opened the app at login unless a separate option was found and turned on.
+  Turning the bar on now does it; it can be turned off in both tabs.
+- **XeGfx Setup: IntelHybridCores is offered on macOS 26 only.** The build in the app does not start on macOS 15, where it was offered too ([#13](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/13)).
+  The app now says so, and leaves a build of your own on the stick alone. The list of GPUs and CPUs with reports is up to date.
 - **Installing the two NullMoth kexts over those of an earlier XeGfx keeps the copy of NullMoth's own**, so that putting them back does not bring our earlier ones.
 - **`report.sh` and the app's report have a part about GC6:** state, counters, the reason of a refusal, the boot arguments that touch it and the start guard.
 - **WindowServer no longer loses the GPU when a surface goes away while the GPU is busy** ([#21](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/21): the desktop restarted when System Settings was opened).

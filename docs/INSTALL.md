@@ -67,6 +67,23 @@ For a laptop with a display mux, its firmware in hybrid mode, and NullMoth 3.3 t
 To undo: `sudo bash /Library/XeGfx-G15/instalar.sh mux-voltar`, and restart. If the Mac does not start, start it from your stick or add `-nvoff` first.
 These kexts are changed copies under the PolyForm Noncommercial licence, not made or supported by NullMoth: tell us, not them, about a problem.
 
+## GC6 for the NVIDIA GPU (beta)
+
+For a laptop with an NVIDIA GPU on the NullMoth driver. **Off by default, and tested on one laptop only.** With it the NVIDIA GPU sleeps (GC6) while no app uses it, and powers off where the laptop allows it. It wakes by itself; on the test laptop the first app that needs it waits about a second.
+
+1. Install XeGfx 0.3.1 or newer, then the two kexts of step 1 of [Display mux](#display-mux-beta). The other steps there are not needed for this.
+2. Add `nvrmgc6=1` to the boot arguments, on the USB stick first. Take out `nvrmdynpm`, `nvrtd3`, and what starts with `DynamicPowerManagement` in `nvregdwords`: they are older ways of asking for the same. XeGfx Setup does both in its **Mux Switch** tab.
+3. Restart, and leave the NVIDIA GPU unused for a few minutes. The tab shows how it is; so does `ioreg -r -k NVRMGC6Status -d1 | grep NVRMGC6Status`.
+
+What to expect:
+
+- **Whether your laptop allows the power to be cut is known only after the first start with it.** Where it does not, the GPU sleeps in GC6 but stays powered, and saves less. `CutWhy` has the reason. `nvrmgc6=2` never cuts it, to compare.
+- Opening an app can wake the GPU for a moment, even one that then uses the Intel GPU: NullMoth's Metal plugin starts the NVIDIA GPU when an app only lists the GPUs.
+- NVIDIA's own code refuses GC6 for some GPUs. `State` is then `off`, and `Why` has the reason.
+- **A start guard.** Each start with it counts as unconfirmed until the GPU slept and came back once, or 3 minutes passed without that. If the Mac hangs, restarts or shuts down before, the next start comes up without GC6, on purpose. It stays that way until you click **Try again…** in the tab, or run `sudo nvram nvrm-gc6-starts=%00` and restart.
+
+To go back, take `nvrmgc6=1` out of the boot arguments and restart.
+
 ## Going back
 
 `sudo bash instalar.sh voltar` takes everything out and rebuilds the collection. From Recovery: `bash "/Volumes/<data volume>/Library/XeGfx-G15/instalar.sh" voltar "/Volumes/<data volume>"`.
@@ -81,6 +98,7 @@ Do not run `spindump` or `stackshot` with the driver loaded: they panicked anoth
 |---|---|
 | `-xeintelfbnomodes` | only the firmware's resolution and refresh rate |
 | `xegfxmux=1` | **beta, needs more testing (tested on one laptop, a Dell G15 5530).** Laptops with a display mux, with the firmware set to hybrid: moves the built-in panel to the NVIDIA GPU and back while macOS runs. `sudo /Library/XeGfx-G15/xegfx-mux nvidia` moves it and asks for a number shown on the screen: only then the panel stays there, otherwise it comes back by itself. `sudo /Library/XeGfx-G15/xegfx-mux intel` brings it back, `/Library/XeGfx-G15/xegfx-mux status` says where it is, and a restart always begins on the Intel GPU. A panel that is dark there for 20 seconds with the display on is taken back. It needs the two NullMoth kexts in the zip and three more boot arguments: see [Display mux](#display-mux-beta). With the official 3.4.1 the command says so and changes nothing. By hand: `sudo sysctl debug.xefb_mux=1` (panel power and link off) or `2` (link left on) lets the panel go, `0` takes it back; it comes back by itself after `debug.xefb_mux_back` seconds (20). `3` and `4` do the same and also move the mux, through the ACPI methods `MXDS` and `MXDM` that NVIDIA defines (Advanced Optimus and similar). `debug.xefb_mux_info` says how it went, and `ioreg -l \| grep XeFBMuxSwitch` whether a mux was found and where it points. The firmware setting itself is never changed. **Save your work before the first try.** If you test it, tell us in an issue: the laptop, both GPUs, the output of `status` and what you saw |
+| `nvrmgc6=1` | **beta, off by default, tested on one laptop only.** The NVIDIA GPU sleeps while no app uses it, and powers off where the laptop allows it; `2` never cuts the power. It needs the two NullMoth kexts in the zip: see [GC6](#gc6-for-the-nvidia-gpu-beta) |
 | `xegfxboost=1` | raises the GPU's minimum clock while the desktop's frames are late, and lowers it 200 ms after the last one (off by default). A value above 1 is also a limit in ms: a load that stays late for longer, such as a video, gets no higher clock until it ends. Without a restart: `sudo sysctl debug.xeaccel_boost=1`, `debug.xeaccel_boost_max_ms` |
 | `xegfxpm=1` | takes the GPU down before a sleep and brings it up after it, for sleeps that cut its power (S3) and for wakes where the GPU is lost. Off by default; three Deep Idle sleeps and a maintenance wake on the test laptop so far, not tried with S3 or hibernation. `xegfxpm=2` also asks macOS for the GPU's PCI function in D3 once the display is in DC9; it works, but no gain is known yet. `sudo sysctl debug.xegfx_pm=1` (or `2`) does the same without a restart; `debug.xegfx_pm_test=2` tries it while awake; `debug.xegfx_pm_info` |
 | `xeintelfbpipemisc=1` | the pipe rounds and keeps precision as Linux sets it, for banding in gradients on panels of 6 bits (display 12 and 13); `debug.xefb_pipe_misc` |

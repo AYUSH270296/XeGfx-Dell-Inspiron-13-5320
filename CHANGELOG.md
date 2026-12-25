@@ -2,6 +2,19 @@
 
 Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the test laptop (Legion 5 15IAX10, Arrow Lake iGPU `8086:7D67`); "built" means it compiled and has not been run. Prereleases with a binary: v0.0.27, v0.0.35, v0.0.36, v0.0.38, v0.0.45, v0.0.46 and v0.0.47.
 
+## Unreleased: 0.3.1
+
+**After updating:** the shaders are compiled again, so the first start and the first use of each app can be slow. This is normal.
+
+- **GC6 for a laptop's NVIDIA GPU: it sleeps while no app uses it, and powers off where the laptop allows it. Beta, off by default** (`nvrmgc6=1`), tested on one laptop only.
+  It needs the two NullMoth kexts in the zip, changed by us, and no kext written for one laptop. Where the power cannot be cut the GPU stays in GC6, still powered, and the driver says why.
+  A start guard counts each start with it: if the Mac hangs, restarts or shuts down before the start is confirmed, the next one comes up without GC6, until you allow it again.
+  To go back, take the boot argument out. See [the guide](docs/INSTALL.md#gc6-for-the-nvidia-gpu-beta).
+- **XeGfx Setup: NVIDIA GC6 in the Mux Switch tab.** It shows the state, the counters, what is missing and why the power is not cut, and turns GC6 on and off in the EFI of a USB stick or a copy,
+  with the earlier `config.plist` kept beside it. The rescue stick is made with GC6 off.
+- **Installing the two NullMoth kexts over those of an earlier XeGfx keeps the copy of NullMoth's own**, so that putting them back does not bring our earlier ones.
+- **`report.sh` and the app's report have a part about GC6:** state, counters, the reason of a refusal, the boot arguments that touch it and the start guard.
+
 ## Unreleased (test version: v0.2.2-beta.1)
 
 **After updating:** the shaders are compiled again, so the first start and the first use of each app can be slow. This is normal.

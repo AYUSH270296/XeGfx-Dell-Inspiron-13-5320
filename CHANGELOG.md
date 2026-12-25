@@ -11,8 +11,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   With S3, on an XPS 13 9320 (`a7a0`, issue 15), the GPU came back but the screen stayed black: see the next entry. Not tried with hibernation.
 - **A switch, off, against one extra full-screen copy per frame in every mode that is not the panel's own size** (`xegfxagdc_scaled=1`, or `sudo sysctl debug.xegfx_agdc_scaled=1` and a change of resolution).
   The driver told WindowServer that the screen takes pictures of the panel's size only, whatever the mode. In a scaled mode macOS therefore composed into a picture of its own and copied it whole at the end of each frame:
-  2.8 ms of 10 ms per frame on the G15 with the 3840x2160 desktop, and none in 1920x1080 (measured both ways). With the switch the answer gives the mode's size, as Apple's Tiger Lake driver does.
-  **Not measured yet**: without that copy WindowServer makes one of its own, so the gain may be small.
+  2.8 ms or more per frame on the G15 with the 3840x2160 desktop, and none in 1920x1080. With the switch the answer gives the mode's size, as Apple's Tiger Lake driver does. The copy is gone, and WindowServer
+  now draws straight into the X-tiled screen, which is faster per pixel. GPU time per frame on the G15 (16 EU, 3840x2160 desktop, 60 Hz, one run each way in the same boot): moving a window 8.5 -> 4.0 ms,
+  changing its content 9.5 -> 5.6 ms, resizing it 25.2 -> 16.3 ms (33 -> 47 frames per second). In the panel's own size the answer is the same as before, byte for byte. Not tried yet through a sleep or in long use.
 - **What S3 takes from the built-in panel is given back** ([#15](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/15)). S3 cuts the display's power, and the log of that XPS shows what the driver did not write back: the period of the
   backlight's PWM (zero, so no light), the delays of the panel's power sequencer, the set-up of the port's PHY and the cursor's control register. They are now saved on the way down, whatever power state macOS asks for first,
   and written on the way up in i915's order, each one only if it differs. The PHY and the cursor are touched only after a power cut, which the power sequencer's delays show, so Deep Idle gets no new write:

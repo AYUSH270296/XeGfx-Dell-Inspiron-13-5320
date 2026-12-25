@@ -42,7 +42,7 @@ As of 0.3.0. Seen on the G15 unless the row says otherwise.
 | XeGfx Setup 0.2.1 | It cannot find 0.2.1-2 or later versions with a dash in the name ("GitHub's answer was not as expected"). Download the app again from the release page. |
 | Memoji | In a bench on macOS 26, a face drawn right after its hairstyle changes can come out without shading. It is not the driver: macOS's own HEIC decoding returns two of the hairstyle's pictures empty, also in a program that draws nothing and with XeGfx kept out of the process (`g15/medir/heic-sequencia.m`).  |
 | Camera RAW | Developing a 60 MP photo takes longer on a 16 EU GPU than on the CPU (about 18 s against 12 s in our test). On the NVIDIA GPU, NullMoth's Metal plugin has the same code that crashed Preview; the fix here covers only the Intel GPU. |
-| Scaled modes (any size but the panel's) | macOS copies the whole screen once more per frame, because the driver says that the screen takes the panel's size only. `xegfxagdc_scaled=1` (next version, off) changes that answer; not measured yet. |
+| Scaled modes (any size but the panel's) | macOS copies the whole screen once more per frame, because the driver says that the screen takes the panel's size only. `xegfxagdc_scaled=1` (next version, off) changes that answer: on the G15 it took 35 to 53 % off the GPU time per frame with the 3840x2160 desktop. |
 | HiDPI modes | Off by default. Sharper, but heavy for a 16 EU GPU. The first switch to one can take a moment to settle. |
 | Full screen | Electron and Chrome windows show the old size, or grey, for a moment when entering or leaving full screen. Chrome does the same with its GPU use off. |
 

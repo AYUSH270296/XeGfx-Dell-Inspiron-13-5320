@@ -1957,6 +1957,8 @@ private:
         waitFrame(); scalerNote("after", m);                       // PSR and the DC states are back on by now
         uint32_t t[NVK5_TIMING_WORDS]; bcopy(fT, t, sizeof t);
         t[NVK5_T_VTOT] = fRate[m & 15].vtot; t[NVK5_T_REFRESH_MHZ] = (uint32_t)(((uint64_t)fRate[m & 15].hz16 * 1000) >> 16);
+        const uint32_t src[2] = { fSize[m >> 4].w, fSize[m >> 4].h };   // the picture before the scaler: XeGfxAGDC tells WindowServer
+        if (OSData *rec = OSData::withBytes(src, sizeof src)) { setProperty("XeFBSource", rec); rec->release(); }
         if (OSData *rec = OSData::withBytes(t, sizeof t)) { setProperty("NVRMTiming", rec); rec->release(); }
         note("XeFBMode", "%ux%u, %u lines, %u.%02u Hz", fSize[m >> 4].w, fSize[m >> 4].h, fRate[m & 15].vtot, fRate[m & 15].hz16 >> 16,
              ((fRate[m & 15].hz16 & 0xffff) * 100) >> 16);

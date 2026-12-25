@@ -90,11 +90,13 @@ static inline void nvk5_fill_link_port(struct NVAGDCLinkConfig *l, const uint32_
 // Bits 0 and 16 with word 1 = 1, and 0x10000 / 2 in the scaler groups, say that the plane shows BGRA, as Apple's Ice Lake
 // panel answers. With 0x80004 CoreDisplay may convert WindowServer's BGRA composite in one more full-screen pass per frame.
 static int nvk5_bgra = 0;
-static inline void nvk5_fill_planescaler(struct NVAGDCFBExtCap *c, const uint32_t *t)
+// The sizes are those of the picture the plane takes, not of the panel: Apple's Tiger Lake driver gives the mode's. With the
+// panel's alone, CoreDisplay finds a scaled mode's picture out of range and draws every frame once more, a plain copy.
+static inline void nvk5_fill_planescaler(struct NVAGDCFBExtCap *c, const uint32_t *t, uint32_t sw, uint32_t sh)
 {
     uint32_t idx = c->fbIndex, type = c->type; nvk5_zero(c, sizeof *c); c->fbIndex = idx; c->type = type;
     c->count = 1;
-    uint8_t *e = c->entry[0]; uint32_t w = t[NVK5_T_HVIS], h = t[NVK5_T_VVIS];
+    uint8_t *e = c->entry[0]; uint32_t w = sw && sh ? sw : t[NVK5_T_HVIS], h = sw && sh ? sh : t[NVK5_T_VVIS];
     const uint32_t f = nvk5_bgra ? 0x10000 : 0x70007, g = nvk5_bgra ? 2 : 0;
     nvk5_put32(e, 0x000, nvk5_bgra ? 0x10001 : 0x80004);
     nvk5_put32(e, 0x004, nvk5_bgra ? 1 : 0);
@@ -113,7 +115,7 @@ static inline void nvk5_fill_planescaler(struct NVAGDCFBExtCap *c, const uint32_
 #define NVK5_R_CAPS         2
 #define NVK5_R_BADARG     (-1)
 #define NVK5_R_NOTFOUND   (-2)
-struct nvk5_head { const uint32_t *t; unsigned long tBytes; };
+struct nvk5_head { const uint32_t *t; unsigned long tBytes; uint32_t sw, sh; };   // sw x sh: the picture of a scaled mode, or 0
 static inline int nvk5_answer_heads(unsigned cmd, const void *in, unsigned long inSize, void *out, unsigned long outSize,
                                     const struct nvk5_head *h, unsigned nh, int *why, int32_t *idxOut)
 {
@@ -135,12 +137,12 @@ static inline int nvk5_answer_heads(unsigned cmd, const void *in, unsigned long 
     int bad = t ? nvk5_timing_bad(t, h[idx].tBytes) : 0x31;
     if (bad) { *why = bad; return NVK5_R_NOTFOUND; }
     if (link) { nvk5_fill_link_port((struct NVAGDCLinkConfig *)out, t, 1u + idx); return NVK5_R_LINK; }
-    nvk5_fill_planescaler((struct NVAGDCFBExtCap *)out, t); return NVK5_R_CAPS;
+    nvk5_fill_planescaler((struct NVAGDCFBExtCap *)out, t, h[idx].sw, h[idx].sh); return NVK5_R_CAPS;
 }
 static inline int nvk5_answer(unsigned cmd, const void *in, unsigned long inSize, void *out, unsigned long outSize,
                               const uint32_t *t, unsigned long tBytes, int *why)
 {
-    struct nvk5_head h0 = { t, tBytes }; int32_t idx;
+    struct nvk5_head h0 = { t, tBytes, 0, 0 }; int32_t idx;
     return nvk5_answer_heads(cmd, in, inSize, out, outSize, &h0, 1, why, &idx);
 }
 #endif

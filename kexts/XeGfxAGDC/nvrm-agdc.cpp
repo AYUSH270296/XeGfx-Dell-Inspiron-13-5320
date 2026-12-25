@@ -115,6 +115,7 @@ static SInt64 gAgdcClientSet = 0;
 // debug.xegfx_agdc_fbcapex before WindowServer starts); -1, what the framebuffer offers; 0, the replies are the plane-scaler one alone. The masks show which types WindowServer asked for (bit t = type t) and which we served. </wtl>
 static int    gAgdcFbcapex = -1;   // <wtl> -1: what the framebuffer says its pipe can do (XeFBPipeColour) </wtl>
 static int    gAgdcFbcapexAsked = 0, gAgdcFbcapexServed = 0;
+static int    gAgdcScaled = 0;     // <wtl> 1: in a scaled mode the plane-scaler answer gives the picture's size (XeFBSource), not the panel's </wtl>
 #endif
 // Slot-table rescans done while answering 0x980 (see nvdaAgdcRescanForReply).
 static SInt64 gAgdcRescans = 0;
@@ -149,7 +150,15 @@ static IOReturn nvdaK5Answer(IOService *fb, unsigned int cmd, unsigned long *in,
         OSObject *o = slot[i] ? slot[i]->copyProperty("NVRMTiming") : NULL; OSData *d = OSDynamicCast(OSData, o);
         if (d) { have = true; tBytes = d->getLength(); bzero(t[i], sizeof t[i]); if (tBytes == sizeof t[i]) memcpy(t[i], d->getBytesNoCopy(), sizeof t[i]); }
         OSSafeReleaseNULL(o);
-        h[i].t = have ? t[i] : NULL; h[i].tBytes = tBytes;
+        h[i].t = have ? t[i] : NULL; h[i].tBytes = tBytes; h[i].sw = h[i].sh = 0;
+#ifdef NMX_XEGFX
+        if (gAgdcScaled && have) {
+            OSObject *so = slot[i]->copyProperty("XeFBSource"); OSData *sd = OSDynamicCast(OSData, so); uint32_t z[2] = {};
+            if (sd && sd->getLength() == sizeof z) memcpy(z, sd->getBytesNoCopy(), sizeof z);
+            OSSafeReleaseNULL(so);
+            if (z[0] && z[1] && z[0] <= 16384 && z[1] <= 16384) { h[i].sw = z[0]; h[i].sh = z[1]; }
+        }
+#endif
     }
     int why = 0; int32_t idx = -1;
     int r = nvk5_answer_heads(cmd, in, inSize, out, outSize ? *outSize : 0, h, nh, &why, &idx);
@@ -394,6 +403,7 @@ SYSCTL_STRING(_debug, OID_AUTO, nvrmfb_agdc_fbmap, CTLFLAG_RD | CTLFLAG_LOCKED, 
 SYSCTL_INT (_debug, OID_AUTO, nvrmfb_agdc_client_ack, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gAgdcClientAck, 0, "1 = accept WindowServer's 0x2001 client set");
 SYSCTL_QUAD(_debug, OID_AUTO, nvrmfb_agdc_client_set, CTLFLAG_RD | CTLFLAG_LOCKED, &gAgdcClientSet, "0x2001 client-set calls accepted");
 #ifdef NMX_XEGFX
+SYSCTL_INT (_debug, OID_AUTO, xegfx_agdc_scaled, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gAgdcScaled, 0, "1 = in a scaled mode the plane-scaler answer gives the picture's size (boot-arg xegfxagdc_scaled sets it at load; asked at login and mode changes)");
 SYSCTL_INT (_debug, OID_AUTO, xegfx_agdc_bgra, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &nvk5_bgra, 0, "1 = the plane-scaler answer says the plane shows BGRA (boot-arg xegfxagdc_bgra sets it at load; asked at login and mode changes)");
 SYSCTL_INT (_debug, OID_AUTO, nvrmfb_agdc_fbcapex, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gAgdcFbcapex, 0, "colour stages announced: 1 matrix, 2 gamma, 4 linearization, -1 what the framebuffer offers (needs K5; boot-arg xegfxagdc_fbcapex sets it at load)");
 SYSCTL_INT (_debug, OID_AUTO, nvrmfb_agdc_fbcapex_asked, CTLFLAG_RD | CTLFLAG_LOCKED, &gAgdcFbcapexAsked, 0, "bit t = a 0x711 request named type t");
@@ -417,7 +427,7 @@ static void nvdaAgdcRemoveSysctl(void)
     sysctl_unregister_oid(&sysctl__debug_nvrmfb_agdc_k5_caps_mask); sysctl_unregister_oid(&sysctl__debug_nvrmfb_agdc_k5_last_refused_idx);
     sysctl_unregister_oid(&sysctl__debug_nvrmfb_agdc_client_ack); sysctl_unregister_oid(&sysctl__debug_nvrmfb_agdc_client_set);
 #ifdef NMX_XEGFX
-    sysctl_unregister_oid(&sysctl__debug_xegfx_agdc_bgra);
+    sysctl_unregister_oid(&sysctl__debug_xegfx_agdc_bgra); sysctl_unregister_oid(&sysctl__debug_xegfx_agdc_scaled);
     sysctl_unregister_oid(&sysctl__debug_nvrmfb_agdc_fbcapex); sysctl_unregister_oid(&sysctl__debug_nvrmfb_agdc_fbcapex_asked);
     sysctl_unregister_oid(&sysctl__debug_nvrmfb_agdc_fbcapex_served);
 #endif
@@ -434,7 +444,7 @@ static void nvdaAgdcInstallSysctl(void)
     sysctl_register_oid(&sysctl__debug_nvrmfb_agdc_k5_caps_mask); sysctl_register_oid(&sysctl__debug_nvrmfb_agdc_k5_last_refused_idx);
     sysctl_register_oid(&sysctl__debug_nvrmfb_agdc_client_ack); sysctl_register_oid(&sysctl__debug_nvrmfb_agdc_client_set);
 #ifdef NMX_XEGFX
-    sysctl_register_oid(&sysctl__debug_xegfx_agdc_bgra);
+    sysctl_register_oid(&sysctl__debug_xegfx_agdc_bgra); sysctl_register_oid(&sysctl__debug_xegfx_agdc_scaled);
     sysctl_register_oid(&sysctl__debug_nvrmfb_agdc_fbcapex); sysctl_register_oid(&sysctl__debug_nvrmfb_agdc_fbcapex_asked);
     sysctl_register_oid(&sysctl__debug_nvrmfb_agdc_fbcapex_served);
 #endif
@@ -458,6 +468,7 @@ bool NVDAGDCLoader::start(IOService *provider)
     if (!IOService::start(provider)) return false;
 #ifdef NMX_XEGFX
     { int v = 0; if (PE_parse_boot_argn("xegfxagdc_bgra", &v, sizeof v)) nvk5_bgra = v != 0; }
+    { int v = 0; if (PE_parse_boot_argn("xegfxagdc_scaled", &v, sizeof v)) gAgdcScaled = v != 0; }
     { int v = 0; if (PE_parse_boot_argn("xegfxagdc_fbcapex", &v, sizeof v)) gAgdcFbcapex = v & 7; }   // <wtl> 0: off </wtl>
 #endif
     nvdaAgdcInstallSysctl(); FBLOG("loaded; idle until `sysctl debug.%s=1`", sysctl__debug_nvrmfb_agdc.oid_name); return true;

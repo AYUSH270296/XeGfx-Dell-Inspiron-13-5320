@@ -49,6 +49,9 @@ struct ArgsView: View {
         }
         .confirmationDialog(L("Mudar os boot-args da EFI em \(folder?.oc.path ?? "")?", "Change the boot arguments of the EFI in \(folder?.oc.path ?? "")?"), isPresented: $ask) { Button(L("Aplicar", "Apply"), action: apply) } message: { Text(summary) }
         .confirmationDialog(L("Desfazer o que esta aba mudou na EFI?", "Undo what this tab changed in the EFI?"), isPresented: $askBack) { Button(L("Desfazer", "Undo"), action: undo) }
+        .onAppear {
+            let a = CommandLine.arguments
+            if folder == nil, let i = a.firstIndex(of: "--efi-folder"), i + 1 < a.count { choose(URL(fileURLWithPath: a[i + 1])) } }
     }
 
     private func tab(_ u: ArgUse) -> some View {
@@ -99,7 +102,7 @@ struct ArgsView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if gone.isEmpty && new.isEmpty { grey(L("Nada mudou.", "Nothing changed.")) } else { Text(summary).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+            if gone.isEmpty && new.isEmpty { if note.shown.isEmpty { grey(L("Nada mudou.", "Nothing changed.")) } } else { Text(summary).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
             ForEach(Array((plan?.warnings ?? argWarnings(list)).enumerated()), id: \.offset) { _, w in Label(w.shown, systemImage: Status.warning.icon).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
             if !note.shown.isEmpty { Label(note.shown, systemImage: (failed ? Status.failure : .ok).icon).font(.callout).foregroundStyle((failed ? Status.failure : .ok).color).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
             HStack {
@@ -124,7 +127,8 @@ struct ArgsView: View {
         let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.directoryURL = URL(fileURLWithPath: "/Volumes")
         p.message = L("Escolha o pendrive, ou a pasta EFI dele", "Choose the USB stick, or its EFI folder")
         guard p.runModal() == .OK, let u = p.url else { return }
-        note = Loc(""); do { open(try EFIFolder(u)) } catch { fail(error) } }
+        choose(u) }
+    private func choose(_ u: URL) { note = Loc(""); do { open(try EFIFolder(u)) } catch { fail(error) } }
     private func apply() {
         guard let f = folder, let p = plan else { return }
         do { try f.applyArgs(p); open(f); failed = false

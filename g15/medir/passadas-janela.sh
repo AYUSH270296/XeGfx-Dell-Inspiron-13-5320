@@ -10,7 +10,7 @@ source "$R/g15/medir/passtime.sh"; trap 'pt_desliga; rm -rf "$T"' EXIT; trap 'ex
 chmod 755 "$T"; clang -fobjc-arc -O1 -w -framework AppKit -framework Metal -framework QuartzCore -framework IOSurface "$R/g15/medir/anim-janela.m" -o "$T/anim"
 pt_liga; sleep 1.5; LOG=$(pt_log || true); [ -n "$LOG" ] || { echo "registro do WindowServer nao apareceu"; exit 1; }
 B=$R/out/passadas-janela-$(date +%d-%H%M%S).txt; : > "$B"
-for f in parada mover trocar mudar; do
+for f in ${FASES:-parada mover trocar mudar}; do
   rodar "$T/anim" vazia $f $((S + 1)) > "$T/$f.txt" 2>/dev/null & P=$!
   sleep 5                                                 # 4,2 s de preparo da janela
   n0=$(wc -l < "$LOG"); q0=$(sysctl -n debug.xeaccel_iop_ok); sleep "$S"

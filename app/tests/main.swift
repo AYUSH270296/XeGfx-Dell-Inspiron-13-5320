@@ -215,6 +215,48 @@ t("gc6 EFI: the test EFI is undone only after it", { do { try ge.undo(); return 
 try! ge.withoutOurs(); t("gc6 EFI: rescue stick, GC6 last", conf() == l0 && names() == clean6)
 put6("a"); try! turn(true); layer(); try! ge.withoutOurs(); t("gc6 EFI: rescue stick, GC6 first", conf() == l0 && names() == clean6)
 put6("a nvrmgc6=1"); try! ge.withoutOurs(); t("gc6 EFI: rescue stick, GC6 by hand", ge.bootArgs == ["a"])
+// the boot arguments by use
+let g15m: Machine = { var m = mac("a78b", "13th Gen Intel(R) Core(TM) i5-13450HX", hybrid: true); m.macOS = "26.7.3"; m.gpus.append(GPU(vendor: "10de", id: "25a2")); return m }()
+let adl: Machine = { var m = mac("46a6", "12th Gen Intel(R) Core(TM) i5-12500H", hybrid: true); m.macOS = "15.8.4"; return m }()
+func ai(_ id: String) -> ArgInfo { argInfos.first { $0.id == id }! }
+t("args: each option once, in words of both languages", Set(argInfos.map(\.id)).count == argInfos.count && argInfos.allSatisfy { !$0.title.p.isEmpty && !$0.what.p.isEmpty && $0.title.p != $0.title.e || $0.id == "xeoff" } && argInfos.allSatisfy { $0.use != .beta && $0.what.p != $0.what.e })
+t("args: a name with a value has something to choose or to type", argInfos.allSatisfy { i in i.name.map { $0.hasSuffix("=") && i.args.count == 1 } ?? i.args.allSatisfy { !$0.hasSuffix("=") } })
+let hcBin = String(decoding: fm.contents(atPath: "IntelHybridCores.kext/Contents/MacOS/IntelHybridCores")!, as: UTF8.self)
+t("args: IntelHybridCores knows its own", argInfos.filter { $0.driver == .cores }.allSatisfy { i in i.args.allSatisfy { hcBin.contains($0.hasSuffix("=") ? String($0.dropLast()) : $0) } })
+let around = ["-v", "keepsyms=1", "alcid=3"]
+t("args: on and off, one by one, leave the rest alone", argInfos.allSatisfy { i in
+    (i.picks.map(\.value) + (i.name == nil ? [""] : i.id == "blmin" ? ["5"] : i.id == "hcpl1" ? ["55,157"] : [])).allSatisfy { v in
+        let on = argSet(i, v, around); return argValue(i, on) == v && argTypedGood(i, v) && Array(on.prefix(3)) == around && argSet(i, v, on) == on && argSet(i, nil, on) == around } })
+t("args: another value takes the place of the first, and a second copy goes", argSet(ai("hcpower"), "3,2", ["a", "hcpower=4,2", "b", "hcpower=1,1"]) == ["a", "hcpower=3,2", "b"])
+t("args: the mux is on with all four only", argValue(ai("mux"), Array(muxArgs.dropLast())) == nil && argSet(ai("mux"), nil, ["x"] + muxArgs.dropLast()) == ["x"] && argSet(ai("mux"), "", ["nvrmmux=0", "x"]) == ["nvrmmux=1", "x", "xegfxmux=1", "nvfbmuxpanel=1", "nvrmacpibl=1"])
+t("args: GC6 without the older ones", argSet(ai("gc6"), "1", ["nvrmdynpm=2", "a"]) == ["a", "nvrmgc6=1"])
+t("args: typed values", ["0", "13", "64"].allSatisfy { argTypedGood(ai("blmin"), $0) } && ["65", "", "-1", "5 -v", "a"].allSatisfy { !argTypedGood(ai("blmin"), $0) } && argTypedGood(ai("hcpl1"), "0,msr") && ["55", "55,", "55,157 -x", "55, 157"].allSatisfy { !argTypedGood(ai("hcpl1"), $0) })
+t("args: what suits the G15", argInfos.filter { argUnfit($0, g15m) != nil }.map(\.id) == ["power13", "scalerfix"])
+t("args: what suits an Alder Lake-P on macOS 15", Set(argInfos.filter { argUnfit($0, adl) != nil }.map(\.id)) == Set(argInfos.filter { $0.driver == .cores || $0.use == .nvidia || $0.use == .display12 }.map(\.id)))
+t("args: one name for two displays: the one of this Mac speaks", argShown(ai("power12"), ["xeintelfbpower=1"], g15m) == "1" && argShown(ai("power13"), ["xeintelfbpower=1"], g15m) == nil && argShown(ai("power13"), ["xeintelfbpower=1"], adl) == "1" && argShown(ai("power12"), ["xeintelfbpower=1"], adl) == nil)
+t("args: every GPU of the list has a display", gpuFamilies.values.allSatisfy { displayVersion($0) != nil })
+t("args: warnings", argWarnings(["hcmode=4", "hcpower=4,2"]).count == 1 && argWarnings(["-nvoff", "nvrmgc6=1"]).count == 1 && argWarnings(["xegfxmux=1"]).first?.e.contains("nvfbmuxpanel=1") == true && argWarnings(muxArgs).isEmpty && argWarnings(["hcmode=4"], cores: false).count == 1 && argWarnings(["-hcoff"]).isEmpty && argWarnings(around).isEmpty)
+t("args: words for an argument in other tabs", argText("nvrmacpibl=1")?.e.contains("mux") == true && argText("hcpower=4,2")?.e == "Mode on battery and on AC" && argText("alcid=3")?.e == "Audio layout")
+func putA(_ l: [String]) throws { try ge.applyArgs(try ge.planArgs(l)) }
+put6("a b"); let a0 = conf(); try! putA(["a", "xegfxboost=1"])
+t("args EFI: applied, the copy beside", ge.bootArgs == ["a", "xegfxboost=1"] && fm.contents(atPath: go + "/config.before-boot-args.plist") == a0 && ge.argsChanged && ge.argsLast)
+try! putA(["a", "xegfxboost=1", "hcmode=4"]); try! ge.undoArgs(); t("args EFI: two changes, one undo, byte for byte", conf() == a0 && names() == clean6 && !ge.argsChanged)
+try! putA(["a", "b"]); t("args EFI: the same list writes nothing", conf() == a0 && names() == clean6)
+try! putA(["a", "hcmode=4"]); try! String(decoding: conf(), as: UTF8.self).replacingOccurrences(of: "a hcmode=4", with: "a hcmode=4 mine=1").write(toFile: go + "/config.plist", atomically: true, encoding: .utf8)
+t("args EFI: edited since", !ge.argsLast && ge.argsChanged); try! putA(["a", "hcmode=4", "mine=1", "-hctput"]); try! ge.undoArgs()
+t("args EFI: edited in between: only ours go, theirs come back", ge.bootArgs == ["a", "mine=1", "b"] && !ge.argsChanged)
+put6("a"); let staleA = try! ge.planArgs(["z=1"]); try! withMisc6("a b").write(to: URL(fileURLWithPath: go + "/config.plist"))
+t("args EFI: changed after the preview: refused, untouched", (try? ge.applyArgs(staleA)) == nil && conf() == withMisc6("a b") && names() == clean6)
+t("args EFI: Vault refused", (try? argsPlan(efi([], args: "", vault: "Secure"), ["a"])) == nil)
+// with GC6 and the test EFI, in every order: the rescue stick gets the EFI of before
+let steps: [(String, () -> Void)] = [("args", { try! putA(ge.bootArgs + ["hcmode=4"]) }), ("gc6", { try! turn(true) }), ("test EFI", { layer() })]
+for o in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0], [0, 2], [2, 0], [0, 1], [1, 0]] {
+    put6("a"); let was = conf(); o.forEach { steps[$0].1() }; let all = ge.bootArgs; let ok = (try? ge.withoutOurs()) != nil
+    t("args EFI: rescue stick after " + o.map { steps[$0].0 }.joined(separator: ", "), all.contains("hcmode=4") && ok && ge.bootArgs == ["a"] && !ge.changed && !ge.argsChanged && !ge.gc6 && (try! openConfig(conf()).root) == (try! openConfig(was).root)) }
+put6("a"); layer(); try! putA(ge.bootArgs + ["hcmode=4"]); t("args EFI: the test EFI is undone only after it", { do { try ge.undo(); return false } catch { return (error as? EFIError)?.text.e.contains("Boot-args tab") == true } }()); try! ge.undoArgs(); try! ge.undo()
+put6("a"); let roA = conf(); try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: go); let wroteA = (try? putA(["b"])) != nil; try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: go)
+t("args EFI: a stick that cannot be written stays as it was", !wroteA && conf() == roA && names() == clean6)
+put6("a")
 put6("a"); let ro = conf(); try! fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: go); let wrote = (try? turn(true)) != nil; try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: go)
 t("gc6 EFI: a stick that cannot be written stays as it was", !wrote && conf() == ro && names() == clean6)
 try! turn(true); let was6 = (conf(), names()), kept = go + "/config.before-nvidia-gc6.plist"; _ = run("/usr/bin/chflags", ["uchg", kept]); let cut6 = (try? turn(false)) != nil; _ = run("/usr/bin/chflags", ["nouchg", kept])

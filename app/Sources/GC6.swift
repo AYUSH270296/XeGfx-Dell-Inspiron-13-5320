@@ -182,8 +182,13 @@ extension EFIFolder {
     }
     /// For the rescue stick: the EFI without what the app added, in whichever order it was added.
     func withoutOurs() throws {
-        if changed { try? undo() }
+        for _ in 0..<3 {   // the last of the three changes first, whole: then the one below it is the last
+            if argsLast { try undoArgs() }
+            if changed { try? undo() }
+            if gc6, let now = try? Data(contentsOf: config), kept6(now) != nil { try applyGC6(try planGC6(on: false)) } }
+        // edited since: only the arguments go
         if gc6 { try applyGC6(try planGC6(on: false)) }
+        if argsChanged { try undoArgs() }
         if changed { try undo() } }
 }
 

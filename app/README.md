@@ -26,6 +26,7 @@ administrator password.
   accepted, the installed driver carries it, and every other driver has a certificate. `--key` shows where it stands.
 - Monitor: CPU per core (P and E with IntelHybridCores), temperature, each GPU (Intel and NVIDIA side by side), RAM and swap. It reads only while the
   window is visible. Intel GPU usage needs XeGfx 0.2.0 or later.
+- Boot-args: the arguments of XeGfx, IntelHybridCores and the NVIDIA kexts by use, with what each does; applied to a USB stick or a copy, with undo.
 - Menu bar: choose what is shown, all together in two rows or each item on its own. Each name can have its own colour. Click for the monitor, right click for the menu. With the bar on it opens at login, which can be turned off.
 - English by default; Portuguese can be chosen in the window.
 - Files, in `~/Library/Application Support/XeGfx Setup`: `report.txt` (always) and `machine.json` (only when no check failed).

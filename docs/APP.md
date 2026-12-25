@@ -109,6 +109,16 @@ with. You can turn each one on or off, or type another. They are written to the 
 It shows CPU usage for each core, CPU temperature, each GPU (Intel and NVIDIA side by side), RAM and swap. P and E cores are told apart when
 IntelHybridCores is loaded. Intel GPU usage needs XeGfx 0.2.0 or later. An NVIDIA GPU that is powered down appears as **Asleep**. The app reads only while the monitor is visible.
 
+## Boot-args
+
+The boot arguments of XeGfx, IntelHybridCores and the NVIDIA kexts that come with XeGfx, by use: sleep, performance, display, display 12, display 13, P and E cores, NVIDIA, beta and diagnosis. Each one says what it does, and what does not suit this Mac says why and cannot be turned on.
+
+1. The tab opens with the arguments of this start. **Choose the EFI…** reads those of a USB stick or of a copy of your EFI.
+2. Turn on or off what you want. The foot of the window lists what goes and what comes, and warns about choices that work against each other.
+3. **Apply to this EFI…** changes only `boot-args`, and keeps the earlier `config.plist` beside it. It takes effect after a restart from that EFI. **Undo in the EFI…** takes back what the tab changed.
+
+The internal disk's EFI is never changed: after a good test, copy it there yourself, or use **Copy the line** and paste it in your own editor. Arguments of other kexts are not listed and stay as they are.
+
 ## Menu bar
 
 1. Turn on **Show in the menu bar**.

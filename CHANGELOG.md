@@ -10,6 +10,8 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   To go back, take the boot argument out. See [the guide](docs/INSTALL.md#gc6-for-the-nvidia-gpu-beta).
 - **XeGfx Setup: NVIDIA GC6 in the Mux Switch tab.** It shows the state, the counters, what is missing and why the power is not cut, and turns GC6 on and off in the EFI of a USB stick or a copy,
   with the earlier `config.plist` kept beside it. The rescue stick is made with GC6 off.
+- **XeGfx Setup: a Boot-args tab.** The arguments of XeGfx, IntelHybridCores and the NVIDIA kexts in this package, by use (sleep, performance, display 12, display 13, beta, diagnosis and others), each with what it does.
+  What does not suit the Mac cannot be turned on. They are applied to the EFI of a USB stick or a copy, with a preview and an undo.
 - **XeGfx Setup: the menu bar comes back after a restart.** The choice was kept, but nothing opened the app at login unless a separate option was found and turned on.
   Turning the bar on now does it; it can be turned off in both tabs.
 - **XeGfx Setup: IntelHybridCores is offered on macOS 26 only.** The build in the app does not start on macOS 15, where it was offered too ([#13](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/13)).

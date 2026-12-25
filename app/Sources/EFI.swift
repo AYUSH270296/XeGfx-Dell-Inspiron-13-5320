@@ -259,6 +259,7 @@ struct EFIFolder {
         let now = sha(try Data(contentsOf: config)), old = try Data(contentsOf: backup)
         guard sha(old) == r.original else { throw EFIError("A cópia de segurança foi alterada. Nada mudou.", "The backup was altered. Nothing changed.") }
         guard now == r.written || now == r.original else { if gc6 { throw EFIError("Desligue antes o GC6 da NVIDIA nesta EFI, na aba Mux Switch.", "First turn NVIDIA's GC6 off in this EFI, in the Mux Switch tab.") }
+            if argsChanged { throw EFIError("Desfaça antes a mudança da aba Boot-args nesta EFI.", "First undo the Boot-args tab's change in this EFI.") }
             throw EFIError("O config.plist foi editado depois do app. Para não perder a edição, desfaça à mão com config.before-xegfx-setup.plist.",
             "config.plist was edited after the app. To keep that edit, undo by hand with config.before-xegfx-setup.plist.") }
         try old.write(to: config, options: .atomic)

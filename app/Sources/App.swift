@@ -45,9 +45,9 @@ import SwiftUI
     func updatePolicy() { NSApp.setActivationPolicy(window != nil || !inBar ? .regular : .accessory) }
     @objc func showWindow() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 660), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 700), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             w.title = "XeGfx Setup"; w.isReleasedWhenClosed = false; w.delegate = self
-            w.contentViewController = NSHostingController(rootView: MainView()); w.setContentSize(NSSize(width: 720, height: 660)); w.center(); window = w
+            w.contentViewController = NSHostingController(rootView: MainView()); w.setContentSize(NSSize(width: 800, height: 700)); w.center(); window = w
         }
         updatePolicy(); window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
@@ -87,12 +87,12 @@ struct MainView: View {
         VStack(spacing: 0) {
             if let d {
                 HStack(spacing: 12) {
-                    Picker("", selection: $nav.tab) { Text(L("Este Mac", "This Mac")).tag(0); Text(L("Instalar", "Install")).tag(3); Text("Monitor").tag(1); Text(L("Barra de menus", "Menu bar")).tag(2); if hasMux { Text("Mux Switch").tag(5) }; Text(L("Créditos", "Credits")).tag(4) }
-                        .pickerStyle(.segmented).labelsHidden().frame(maxWidth: hasMux ? 520 : 430)
+                    Picker("", selection: $nav.tab) { Text(L("Este Mac", "This Mac")).tag(0); Text(L("Instalar", "Install")).tag(3); Text("Boot-args").tag(6); Text("Monitor").tag(1); Text(L("Barra de menus", "Menu bar")).tag(2); if hasMux { Text("Mux Switch").tag(5) }; Text(L("Créditos", "Credits")).tag(4) }
+                        .pickerStyle(.segmented).labelsHidden().frame(maxWidth: hasMux ? 610 : 520)
                     Spacer(minLength: 0)
                     Picker("", selection: $prefs.language) { Text("English").tag("en"); Text("Português").tag("pt") }.labelsHidden().frame(width: 112).accessibilityLabel("Language")
                 }.padding(.horizontal, 12).padding(.vertical, 10)
-                switch nav.tab { case 1: MonitorView().id(prefs.language); case 2: BarSettings(); case 3: InstallView(d: d); case 4: CreditsView().id(prefs.language); case 5: MuxView(); default: ScrollView { content(d).padding(20) } }
+                switch nav.tab { case 1: MonitorView().id(prefs.language); case 2: BarSettings(); case 3: InstallView(d: d); case 4: CreditsView().id(prefs.language); case 5: MuxView(); case 6: ArgsView(machine: d.machine); default: ScrollView { content(d).padding(20) } }
             } else {
                 VStack(spacing: 12) { ProgressView(); Text(L("Conferindo este Mac…", "Checking this Mac…")).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, maxHeight: .infinity) }
             Divider()
@@ -104,7 +104,7 @@ struct MainView: View {
                 Button(L("Enviar relatório…", "Send report…")) { preview = true }.keyboardShortcut(.defaultAction).disabled(d == nil)
             }.padding(12)
         }
-        .frame(minWidth: 660, minHeight: 620)
+        .frame(minWidth: 760, minHeight: 620)
         .onAppear(perform: start)
         .sheet(isPresented: $preview) { sheet }
     }

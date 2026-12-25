@@ -29,6 +29,7 @@ private let argTexts: [(String, Loc)] = [
     ("ipc_control_port_options=", Loc("Permissões entre processos", "Permissions between processes"))]
 func argText(_ a: String) -> Loc? {
     if let b = bootOptions.first(where: { $0.id == a }) { return b.text }
+    if let i = argInfos.first(where: { i in i.name.map { a.hasPrefix($0) } ?? i.args.contains(a) }) { return i.title }
     return argTexts.first { $0.0.hasSuffix("=") || $0.0 == "amfi" ? a.hasPrefix($0.0) : a == $0.0 }?.1 }
 func currentArgs() -> [String] { (sys("kern.bootargs") ?? "").split(separator: " ").map(String.init) }
 

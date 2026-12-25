@@ -217,6 +217,12 @@ XeGfxResident::callPlatformFunction(const OSSymbol *name, bool wait, void *p1, v
 		return !gRunning && gStage >= 4 && xg_i915_busy((unsigned long long *)p1, (unsigned long long *)p2, (unsigned long long *)p3) == 0 ?
 		    kIOReturnSuccess : kIOReturnNotReady;
 	}
+	/* "xgDesktop" (width, height): the size of the desktop now, for the store of ready pages (thread context) */
+	if (name && name->isEqualTo("xgDesktop")) {
+		xg_td_in in(XG_TD_MUST);
+		xg_vm_pool_desktop((unsigned int)(uintptr_t)p1, (unsigned int)(uintptr_t)p2);
+		return kIOReturnSuccess;
+	}
 	/* "xgVblank" (void (*fn)(void *), void *arg, int on): pipe A's vblank interrupt for XeGfxIntelFB */
 	if (name && name->isEqualTo("xgVblank"))
 		return xg_vblank_set((void (*)(void *))p1, p2, (int)(uintptr_t)p3) == 0 ? kIOReturnSuccess : kIOReturnNotReady;
@@ -1434,10 +1440,10 @@ xegfx_vm_pool_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *re
 	if ((err = sysctl_handle_int(oidp, &mb, 0, req)) != 0 || !req->newptr)
 		return err;
 	xg_td_in in(XG_TD_MUST);
-	return xg_vm_pool_set(mb);
+	return xg_vm_pool_hand(mb);
 }
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_vm_pool, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
-    xegfx_vm_pool_sysctl, "I", "MB of zeroed GEM page chunks kept ready off the frame path (needs xegfx_vm_chunk; 0 = off)");
+    xegfx_vm_pool_sysctl, "I", "MB of zeroed GEM page chunks kept ready off the frame path (needs xegfx_vm_chunk; 0 = off, -1 = by the desktop's size)");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_vm_guard, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_guard, 0,
     "1 = no contiguous memory search inside a frame when the pool is empty, and an earlier refill");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_hold_block, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_hold_block, 0,

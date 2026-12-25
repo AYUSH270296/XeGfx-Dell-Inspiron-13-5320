@@ -77,8 +77,27 @@ xg_vm_pool_auto_mb(unsigned long long mem)
 
 	return (mb < 64 ? 64 : mb > 256 ? 256 : (int)mb);
 }
+/* pool size for a desktop of w x h: room for four pictures of it at 4 bytes a pixel, in steps of 16 MB, and never more
+ * than 1/64 of the memory. New windows ask for their pages by the picture: 64 MB held eight of 1920x1080 and only two of
+ * 3840x2160, and past that a page cost 12 us instead of 0.6 (G15, 2026-12-25). 0 for a size that makes no sense */
+static inline int
+xg_vm_pool_desk_mb(unsigned long long w, unsigned long long h, unsigned long long mem)
+{
+	unsigned long long mb;
+	int top = xg_vm_pool_auto_mb(mem);
+
+	if (w == 0 || h == 0 || w > 16384 || h > 16384)
+		return (0);
+	mb = (w * h * 16 + (1ull << 20) - 1) >> 20;
+	mb = (mb + 15) & ~15ull;
+	return (mb > (unsigned long long)top ? top : (int)mb);
+}
 /* zeroed chunk pool (debug.xegfx_vm_pool, MB; 0 = off): set the cap, read the state */
 int xg_vm_pool_set(int mb);
+/* the size by hand, which then stays; -1 = follow the desktop again (the default, off with -xegfxfixedpool) */
+int xg_vm_pool_hand(int mb);
+/* the desktop's size now: the pool grows for a large one and goes back to the boot size after it */
+void xg_vm_pool_desktop(unsigned int w, unsigned int h);
 void xg_vm_pool_info(int *mb, unsigned long *clean, unsigned long *dirty);
 /* boot defaults: chunk 16 and pool 64 MB, both off with the boot-arg -xegfxnochunk (start stage 1);
  * -xegfxnovmguard leaves xg_vm_guard off; -xegfxvmguard sizes the pool by the memory */

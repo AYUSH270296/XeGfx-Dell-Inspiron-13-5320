@@ -1138,6 +1138,51 @@ xg_vm_pool_set(int mb)
 	return (0);
 }
 
+/* what the pool's size comes from: the boot size (0 = chunks off or not started), the desktop, or a size set by hand (+ 1) */
+static volatile int xg_pool_base, xg_pool_desk, xg_pool_byhand;
+
+static int
+xg_vm_pool_want(void)
+{
+	int hand = atomic_load_int(&xg_pool_byhand), base = atomic_load_int(&xg_pool_base), desk = atomic_load_int(&xg_pool_desk);
+
+	return (hand != 0 ? hand - 1 : base == 0 ? -1 : desk > base ? desk : base);
+}
+
+/* The boot, the display and a sysctl may all get here at the same time: whoever sets a size looks again afterwards, so an
+ * older one never stays. */
+static int
+xg_vm_pool_follow(void)
+{
+	int want, err;
+
+	atomic_thread_fence_seq_cst();
+	while ((want = xg_vm_pool_want()) >= 0) {
+		if ((err = xg_vm_pool_set(want)) != 0)
+			return (err);
+		atomic_thread_fence_seq_cst();
+		if (want == xg_vm_pool_want())
+			break;
+	}
+	return (0);
+}
+
+void
+xg_vm_pool_desktop(unsigned int w, unsigned int h)
+{
+	atomic_store_int(&xg_pool_desk, xg_vm_pool_desk_mb(w, h, xg_vm_x_memsize()));
+	(void)xg_vm_pool_follow();
+}
+
+int
+xg_vm_pool_hand(int mb)
+{
+	if (mb < -1 || mb > 2048)
+		return (EINVAL);
+	atomic_store_int(&xg_pool_byhand, mb + 1);
+	return (xg_vm_pool_follow());
+}
+
 /* A/B in 0.1.3: chunk 16 + pool 64 MB cut the shmem page cost 10x during window animations */
 void
 xg_vm_defaults(void)
@@ -1161,7 +1206,10 @@ xg_vm_defaults(void)
 			mb = xg_vm_pool_auto_mb(xg_vm_x_memsize());
 		printf("xegfx: vm: no contiguous search in the frame, pool %d MB\n", mb);
 	}
-	if (xg_vm_pool_set(mb) != 0)
+	if (xg_vm_x_boot_flag("-xegfxfixedpool"))
+		atomic_store_int(&xg_pool_byhand, mb + 1);
+	atomic_store_int(&xg_pool_base, mb);
+	if (xg_vm_pool_follow() != 0)
 		printf("xegfx: vm: page chunk pool did not start\n");
 }
 

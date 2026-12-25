@@ -701,12 +701,21 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
             if (proc && v.on) proc(v.target, v.ref);
         }
     }
+    // XeGfx keeps pages ready for new windows by the size of the desktop: told when it is up and after a change
+    void deskSay() {
+        const OSSymbol *fn = fXe ? OSSymbol::withCStringNoCopy("xgDesktop") : nullptr;
+        if (!fn) return;
+        const uint32_t s = __atomic_load_n(&fMode, __ATOMIC_ACQUIRE) >> 4;
+        const uint32_t w = fSizes ? fSize[s].w : fBasePi.activeWidth, h = fSizes ? fSize[s].h : fBasePi.activeHeight;
+        if (w && h) fXe->callPlatformFunction(fn, false, (void *)(uintptr_t)w, (void *)(uintptr_t)h, nullptr, nullptr);
+        fn->release();
+    }
     // the interrupt runs while any client wants it; false until XeGfx is up. Called with fVblLock held.
     bool vblUpdate() {
         bool on = false;
         for (auto &v : fVbl) on |= v.proc && v.on;
         if (!fXe)
-            if (OSDictionary *m = serviceMatching("XeGfxResident")) { fXe = copyMatchingService(m); m->release(); }
+            if (OSDictionary *m = serviceMatching("XeGfxResident")) { fXe = copyMatchingService(m); m->release(); deskSay(); }
         if (!fXeVblank) fXeVblank = OSSymbol::withCStringNoCopy("xgVblank");
         return fXe && fXeVblank && fXe->callPlatformFunction(fXeVblank, false, (void *)&XeGfxIntelFramebuffer::vblIrq, this,
                                                              (void *)(uintptr_t)on, nullptr) == kIOReturnSuccess;
@@ -1971,6 +1980,7 @@ private:
         if (OSData *rec = OSData::withBytes(t, sizeof t)) { setProperty("NVRMTiming", rec); rec->release(); }
         note("XeFBMode", "%ux%u, %u lines, %u.%02u Hz", fSize[m >> 4].w, fSize[m >> 4].h, fRate[m & 15].vtot, fRate[m & 15].hz16 >> 16,
              ((fRate[m & 15].hz16 & 0xffff) * 100) >> 16);
+        deskSay();
         return kIOReturnSuccess;
     }
     // --- larger desktops (xeintelfbhidpi=1) ---

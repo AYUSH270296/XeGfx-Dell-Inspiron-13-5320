@@ -11,6 +11,11 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   Reproduced on the G15 in a test program of ours (`g15/medir/solta-superficie.m`), not in WindowServer: with 30 surfaces freed per round 0.3.0's plugin failed 6 rounds of 6, and the new one none of 6; the kernel's messages are those of the report. Not confirmed on that laptop yet.
 - **`newBufferWithBytesNoCopy:` gives the memory back to the app.** Its deallocator was called with a NULL pointer and length 0, so an app that frees by that pointer leaked every such buffer (36 of 36 in the test; now none).
   It is also called only after the GPU has finished with the pages: before, freeing them early could fail the next submission in the same way.
+- **The store of ready pages follows the size of the desktop.** The driver keeps zeroed pages ready so that a new window does not wait for them. The store was always 64 MB, which is
+  eight pictures of 1920x1080 but only two of 3840x2160. Once it was empty a page cost 12 us instead of 0.6. It now has room for four pictures of the desktop: still 64 MB up to 2560x1600,
+  96 MB at 3200x1800, 128 MB at 3840x2160, never more than 1/64 of the memory (or 64 MB), and it shrinks again with a smaller desktop.
+  On the G15 at 3840x2160, with the size set by hand to 128 MB: the first submission over four new full-screen textures took 35.7 ms instead of 51.8, over three 24.6 instead of 31.3; with one or two about the same.
+  A size written to `debug.xegfx_vm_pool` stays until the next boot (`-1` follows the desktop again); `-xegfxfixedpool` keeps 64 MB.
 - The kernel's line about pages it could not take (`userptr hold: prepare`) is now printed up to 8 times per process, not 8 times per boot.
 - **The GPU is now taken down before a sleep and brought up after it by default** (it needed `xegfxpm=1` in 0.3.0; `xegfxpm=0` turns it off).
   This is what keeps the GPU from being lost when macOS wakes by itself during a sleep (issue 6). On the G15, a night of 7.4 hours on battery in Deep Idle: down and up nine times, most of them

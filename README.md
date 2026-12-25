@@ -118,6 +118,7 @@ Do not run `spindump` or `stackshot` while the driver is loaded: they have panic
 | `-xegfxnochunk` | allocates GPU object pages one at a time, as before 0.1.3 |
 | `-xegfxnovmguard` | allows the contiguous memory search inside a frame again, as in 0.1.3 to 0.1.5 (can freeze the screen when memory is nearly full) |
 | `-xegfxvmguard` | larger store of ready pages, by the memory (64 to 256 MB) |
+| `-xegfxfixedpool` | the store of ready pages stays at its boot size instead of growing with a large desktop |
 | `xegfxmux=1` | **beta, needs more testing:** moves the built-in panel of a laptop with a display mux to the NVIDIA GPU and back while macOS runs (off by default; tested on one laptop; `xegfx-mux nvidia`, `intel`, `status`, see [INSTALL](docs/INSTALL.md); needs the two NullMoth kexts that come in the zip, `instalar.sh mux`, and `nvfbmuxpanel=1 nvrmmux=1 nvrmacpibl=1`) |
 | `xegfxboost=1` | raises the GPU's minimum clock while the desktop's frames are late, and lowers it 200 ms after the last one (off by default). Smoother window animations; at most 0.1 W more with video on AC power, not measured on battery yet |
 | `xegfxpm=0` | does not take the GPU down before a sleep and bring it up after it, as versions up to 0.3.0 did unless `xegfxpm=1` was set. `2` also puts its PCI function in D3 |

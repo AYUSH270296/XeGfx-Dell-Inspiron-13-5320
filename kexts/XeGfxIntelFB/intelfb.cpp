@@ -520,6 +520,11 @@ static const struct { uint32_t off; const char *name; } kXifbSleepRegs[] = {
     {0x6001c, "PIPE_SRCSZ_A"}, {0x70180, "PLANE_CTL_1_A"}, {0x70188, "PLANE_STRIDE_1_A"}, {0x7019c, "PLANE_SURF_1_A"},
     {0x7027c, "PLANE_BUF_1_A"}, {0x70080, "CUR_CTL_A"}, {0x44404, "DE_PIPE_IMR_A"}, {0x60800, "PSR_CTL_A"},
     {0xc000, "GUC_STATUS"}, {0xa090, "RC_CONTROL"}, {0x138104, "RC_STATE"},
+    // port A's combo PHY (set-up, then what the link's levels need) and the south display's clocks and chicken bits
+    {0x162014, "PORT_CL_DW5_A"}, {0x162028, "PORT_CL_DW10_A"}, {0x162104, "PORT_COMP_DW1_A"}, {0x162120, "PORT_COMP_DW8_A"},
+    {0x162124, "PORT_COMP_DW9_A"}, {0x162128, "PORT_COMP_DW10_A"}, {0x162804, "PORT_PCS_DW1_A"}, {0x162888, "PORT_TX_DW2_A"},
+    {0x162890, "PORT_TX_DW4_A"}, {0x162894, "PORT_TX_DW5_A"}, {0x16289c, "PORT_TX_DW7_A"}, {0x1628a0, "PORT_TX_DW8_A"},
+    {0xc6204, "PCH_RAWCLK_FREQ"}, {0x46408, "NDE_RSTWRN_OPT"}, {0xc2000, "SOUTH_CHICKEN1"}, {0xc2020, "SOUTH_DSPCLK_GATE_D"},
 };
 #define XIFB_SLEEP_N (sizeof kXifbSleepRegs / sizeof kXifbSleepRegs[0])
 
@@ -652,10 +657,13 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
     XifbAuxBl fBlAux;                                // the panel takes its level over the AUX channel; the PWM is then not touched
     struct BlAux { bool rd(uint32_t a, uint8_t *v) { return xifbDpcd(a, v, false); } bool wr(uint32_t a, const uint8_t *b, int n) { return xifbDpcdPut(a, b, n); } void ms(unsigned n) { IOSleep(n); } };
     uint32_t blNow() { return fBlAux.kind ? fBlAux.level : rd(fBlCtl + 8); }
+    void auxFlags(uint32_t v) { fBlAux.old = v & 2; fBlAux.noSdp = v & 4; }
     // with fPowerLock held, the panel powered and the DC states off
     bool blAuxOn(uint32_t duty) {
-        BlAux a; const bool ok = fBlAux.on(a, duty);
-        if (!ok) XIFBLOG("backlight: the panel did not take its settings over AUX (level %u, %u failed)", duty, fBlAux.errs);
+        BlAux a; const uint32_t n = fBlAux.again; const bool ok = fBlAux.on(a, duty);
+        if (!ok || fBlAux.again != n)
+            XIFBLOG("backlight: the panel %s over AUX (level %u, says %u, 344 %02x to %02x, %u more tries, hello %u ms, %u failed)",
+                    ok ? "took its settings late" : "did not take its settings", duty, fBlAux.got, fBlAux.was, fBlAux.now, fBlAux.again - n, fBlAux.helloMs, fBlAux.errs);
         return ok;
     }
     void blSet(uint32_t duty) {
@@ -666,7 +674,9 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if (fPanelOff || fBlDark) { if (duty) fBlSaved[2] = duty; }
         else {
             if (fPower & XIFB_PW_DC) dcSet(0);
+            const uint32_t late = fBlAux.late;
             BlAux a; if (!fBlAux.set(a, duty) && fBlAux.errs <= 8) XIFBLOG("backlight: level %u refused over AUX (%u of %u)", duty, fBlAux.errs, fBlAux.sets);
+            if (fBlAux.late != late) XIFBLOG("backlight: the panel had stopped listening to AUX, turned on again (level %u, says %u, 344 %02x to %02x)", duty, fBlAux.got, fBlAux.was, fBlAux.now);
             if (fPower & XIFB_PW_DC) dcSet(fPower & XIFB_PW_DC6 ? 2 : 1);
         }
         if (fPowerLock) IOLockUnlock(fPowerLock);
@@ -783,6 +793,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if ((v ^ fPower) & XIFB_PW_DCPR) wr(XIFB_DCPR2, (rd(XIFB_DCPR2) & ~0x0f000000u) | (v & XIFB_PW_DCPR ? 0x0f000000u : fFwDcpr2 & 0x0f000000u));
         if (fWmTop) wmWrite(v);
         if ((v & XIFB_PW_PSR) && !(fPower & XIFB_PW_PSR) && !psrEnable()) { v &= ~(XIFB_PW_PSR | XIFB_PW_DC); res = kIOReturnIOError; }
+        if ((v & XIFB_PW_DC) && (rd(XIFB_DC_STATE) & 0xbu) == 0) lostSave();   // the last moment when no read can meet DC5/DC6
         if ((v & XIFB_PW_DC) && !fPsrLate) { if (!dcSet(v & XIFB_PW_DC6 ? 2 : 1)) { dcSet(0); v &= ~XIFB_PW_DC; res = kIOReturnIOError; } }
         fPower = v;
         IOLockUnlock(fPowerLock);
@@ -915,14 +926,37 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         fPnlRev = 0; xifbDpcd(0x000, &fPnlRev, false);
         if (fMuxOn) { MuxAux a; xifbMuxSinkRead(a, fMuxSink); }
     }
+    // xifb_lost.h: what a sleep with the power cut takes from the panel's side, given back only where it differs. gRestore is
+    // debug.xefb_restore: 1 power sequencer and PWM period, 2 the port's PHY, 4 the cursor
+    XifbPhy fPhyKept = {}; XifbPwrSeq fSeqKept = {}; uint32_t fLostSeq = 0, fLostPhy = 0, fLostSeqN = 0, fLostPhyN = 0, fLostCurN = 0;
+    struct LostIo { XeGfxIntelFramebuffer *f; uint32_t rd(uint32_t r) { return f->rd(r); } void wr(uint32_t r, uint32_t v) { f->wr(r, v); } };
+    uint32_t pwmReg() { return fBlPeriod && !fBlAux.kind ? fBlCtl : 0; }
+    void lostSave() {
+        LostIo io = { this };
+        xifbSeqSave(io, fSeqKept, pwmReg());
+        if (!isMtl()) xifbPhySave(io, fPhyKept);                     // display 14 has other PHYs
+    }
+    void lostSeq(uint32_t m) { if (m) { fLostSeq |= m; fLostSeqN++; } }
+    void lostPhy(uint32_t m) { if (m) { fLostPhy |= m; fLostPhyN++; } }
+    // the cursor as the driver last had it (i915 i9xx_cursor_update_arm: control, position, base)
+    bool lostCursor() {
+        if (!fCurLock || !fCurDdb) return false;
+        IOInterruptState is = IOSimpleLockLockDisableInterrupt(fCurLock);
+        const bool lost = fCurVis && fCurImg && !fBlank && !(rd(XIFB_CUR_CTL) & 0x27u);
+        if (lost) { curPtes(); curRegs(fCurX, fCurY, true); }
+        IOSimpleLockUnlockEnableInterrupt(fCurLock, is);
+        if (lost) fLostCurN++;
+        return lost;
+    }
     // with fPowerLock held
     bool panelDown() {
         if (fPanelOff) return true;
         if (!panelCapable()) { fPanelErr = 1; return false; }
         const uint64_t t0 = mach_absolute_time();
-        if (fPower & XIFB_PW_DC) dcSet(0);
+        const bool awake = !(fPower & XIFB_PW_DC) || dcSet(0);
         if (fPower & XIFB_PW_PSR) psrDisable();
         if (!fMux.foreign) panelRead();
+        fLostSeq = fLostPhy = 0; if (awake) lostSave();              // not from what DC5/DC6 may answer
         XifbPanel &s = fPnl;
         s.dpclka = rd(0x164280); s.dpll = s.dpclka & 3;
         for (unsigned i = 0; i < sizeof(kPnlRegs) / sizeof(kPnlRegs[0]); i++) fPnlRegv[i] = rd(kPnlRegs[i]);
@@ -1006,6 +1040,12 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         // eDP T12: at least 500 ms with the panel off before it goes on again (the firmware's PPS delays are near zero)
         { const uint32_t off = msSince(fPanelOffAt); if (off < 500) IOSleep(500 - off); }
         if (fPower & XIFB_PW_DC) dcSet(0);                          // out of DC5/DC6 before touching the display
+        LostIo lost = { this };
+        const bool cut = xifbPowerCut(lost, fSeqKept);              // never in a sleep that keeps the power, DC9 included
+        // Where the sleep went through DC9 dc9Up() has done it before the wells. Else they are on, as when i915 leaves DC5/DC6
+        // (gen9_disable_dc_states); before the PLL and the lanes either way
+        if (gRestore & 2) lostPhy(xifbPhyRestore(lost, fPhyKept, fSeqKept));
+        if (!cut && xifbPhyGone(lost, fPhyKept)) XIFBLOG("panel: the port's PHY lost its set-up in a sleep that kept the power: left alone");
         // AUX A and DDI A IO power wells requested by the driver (the WEX lesson: without AUX A power the sink is mute)
         wr(0x45444, rd(0x45444) | 2u); wr(0x45454, rd(0x45454) | 2u);
         waitReg(0x45444, 1u, 1u, 10); waitReg(0x45454, 1u, 1u, 10);
@@ -1015,6 +1055,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         wr(pllCfg0(s.dpll), s.cfg0); wr(pllCfg1(s.dpll), s.cfg1); (void)rd(pllCfg1(s.dpll));
         wr(pllEn(s.dpll), rd(pllEn(s.dpll)) | (1u << 31));
         if (!waitReg(pllEn(s.dpll), 1u << 30, 1u << 30, 5)) fPanelErr = 3;
+        if (gRestore & 1) lostSeq(xifbPpsRestore(lost, fSeqKept));
         // panel power on (intel_pps_on): the hardware keeps the power-cycle delay; wait for "on, idle, no cycle delay"
         wr(0xc7204, (rd(0xc7204) & ~4u) | 1u | 2u);
         if (!waitReg(0xc7200, (1u << 31) | (3u << 28) | (1u << 27), 1u << 31, 5000)) fPanelErr = 4;
@@ -1056,11 +1097,13 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         wr(XIFB_TRANSCONF, s.conf);
         if (!waitReg(XIFB_TRANSCONF, 1u << 30, 1u << 30, 100)) { if (!fPanelErr) fPanelErr = 6; }
         if (!fBlank) { wr(XIFB_P1_CTL, tileNow(s.p1)); wr(XIFB_P1_SURF, rd(XIFB_P1_SURF)); }
+        const bool cur = cut && (gRestore & 4) && lostCursor();
         // backlight on after the backlight-on delay (T8): PWM, then the panel's backlight enable
         IOSleep(50);
         if (fBlAux.kind) {                                           // over AUX the other way round: the panel must be lit to take them
             wr(0xc7204, rd(0xc7204) | 4u); IOSleep(20); blAuxOn(fBlDark ? 0 : s.blduty);
         } else {
+            if ((gRestore & 1) && pwmReg()) lostSeq(xifbPwmRestore(lost, fSeqKept, fBlCtl));
             if (!fBlDark) wr(fBlCtl + 8, s.blduty);
             wr(fBlCtl, s.blctl); wr(0xc7204, rd(0xc7204) | 4u);
         }
@@ -1070,6 +1113,9 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if (!fPsrLate) psrAllow();
         XIFBLOG("panel: on in %u ms, training %s (cr %u eq %u, lanes %02x %02x align %02x), err %d, transcoder %08x", fPanelUpMs,
                 trained ? "ok" : "FAILED", fPanelCr, fPanelEq, fPanelSt[0], fPanelSt[1], fPanelSt[2], fPanelErr, rd(XIFB_TRANSCONF));
+        if (fLostSeq || fLostPhy || cur)
+            XIFBLOG("panel: given back after the sleep: power sequencer and PWM %x, PHY %03x%s%s", fLostSeq, fLostPhy,
+                    fLostPhy && xifbPhyLost(lost, fPhyKept) ? " (not all of it stayed)" : "", cur ? ", cursor" : "");
         return trained;
     }
     // display core down / up for system sleep (XIFB_PW_DC9), with fPowerLock held
@@ -1089,7 +1135,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
     }
     void dc13Up() {
         Dc13Io io = { this };
-        xifbDc13Up(io, fDc13); fDc9Err = fDc13.err; fDc9On = false; fDc13Pipe = true;
+        xifbDc13Up(io, fDc13, gRestore & 2 ? &fPhyKept : nullptr, &fSeqKept); lostPhy(fDc13.phyLost); fDc9Err = fDc13.err; fDc9On = false; fDc13Pipe = true;
         XIFBLOG("power: display core back from DC9 (display 13), wells %08x fuses %08x cdclk %08x/%08x dbuf %08x %08x %08x %08x, %u settings lost, err %x",
                 rd(0x45404), rd(XIFB_FUSE_STATUS), rd(0x46070), rd(0x46000), rd(0x45008), rd(0x44fe8), rd(0x44300), rd(0x44304), fDc13.lost, fDc9Err);
     }
@@ -1118,6 +1164,8 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if (isDisplay13()) { dc13Up(); return; }
         const XifbDc9 &d = fDc9;
         wr(0x45504, rd(0x45504) & ~8u);                                 // DC9 off
+        // i915 icl_display_core_init(): the combo PHYs, then PW_1. Only reads unless the power was cut
+        if (gRestore & 2) { LostIo io = { this }; lostPhy(xifbPhyRestore(io, fPhyKept, fSeqKept)); }
         wr(0x45400, rd(0x45400) | (d.w1 & kReq)); wr(0x45404, rd(0x45404) | (d.w2 & kReq));
         if (!waitReg(0x45404, d.w2 & (kReq >> 1), d.w2 & (kReq >> 1), 10)) fDc9Err |= 0x10;
         for (int t = 0; t < 100 && !(rd(XIFB_FUSE_STATUS) & (1u << 26)); t++) IODelay(10);   // PG1 distribution done
@@ -1501,6 +1549,8 @@ public:
     static int powerCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
     static int powerInfoCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
     static int regCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
+    static int auxCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
+    static int auxInfoCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
     static int panelTestCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
     static int gMuxBackS;
     static int muxCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
@@ -1529,7 +1579,7 @@ private:
     // mach_absolute_time grows only while the machine sleeps, so the two deltas say whether it really slept
     bool fSleepOn = false; unsigned long fPwrState = 2; uint32_t fSleepDowns = 0, fSleepUps = 0;
     uint32_t fSnapDown[XIFB_SLEEP_N] = {}, fSnapUp[XIFB_SLEEP_N] = {}; unsigned long fSnapDownTo = 0, fSnapUpFrom = 0;
-    uint64_t fSlept0 = 0, fSlept1 = 0, fSleptMs = 0; uint32_t fBlSaved[3] = {}; bool fBlDark = false;
+    uint64_t fSlept0 = 0, fSlept1 = 0, fSleptMs = 0; uint32_t fBlSaved[3] = {}, fBlCtlKept = 0, fBlDutyKept = 0; bool fBlDark = false;
     static uint64_t sleptNs() {
         uint64_t d = mach_continuous_time() - mach_absolute_time(), ns; absolutetime_to_nanoseconds(d, &ns); return ns;
     }
@@ -1546,6 +1596,13 @@ private:
     // give the PWM back only if it was lost. Nothing else is touched: this stage only learns what sleep takes away
     void sleepDown(unsigned long to) {
         fSleepDowns++; fSnapDownTo = to; fSlept0 = sleptNs(); snap(fSnapDown, "down", to);
+        // whatever the state: IOGraphics goes 2, 1, 0 on some machines, and only the first step comes here. Not while DC5/DC6 is
+        // allowed: powerSet() saved before allowing it, and panelDown() saves again once out of it
+        if (!fPanelOff) {
+            const bool awake = !(fPower & XIFB_PW_DC);
+            fLostSeq = fLostPhy = 0; if (awake) lostSave();
+            fBlCtlKept = awake && pwmReg() ? rd(fBlCtl) : 0; fBlDutyKept = blNow();
+        }
         if (fBlPeriod && to == 0) {
             fBlSaved[0] = rd(fBlCtl); fBlSaved[1] = rd(fBlCtl + 4); const bool off = fBlAux.kind && fPanelOff;
             const uint32_t was = off ? fPnl.blduty : blNow();
@@ -1557,6 +1614,11 @@ private:
         fSleepUps++; fSnapUpFrom = from; fSlept1 = sleptNs(); snap(fSnapUp, "up", from);
         fSleptMs = fSlept1 > fSlept0 ? (fSlept1 - fSlept0) / 1000000 : 0;
         XIFBLOG("sleep: up from state %lu, slept %llu ms since the way down", from, (unsigned long long)fSleptMs);
+        // panelUp() has done this where the panel goes off with the display; this is for the others
+        if ((gRestore & 1) && !fPanelOff && pwmReg()) {
+            LostIo io = { this }; const uint32_t m = xifbPwmRestore(io, fSeqKept, fBlCtl); lostSeq(m);
+            if (m && !fBlDark && (fBlCtlKept & (1u << 31)) && !(rd(fBlCtl) & (1u << 31))) { wr(fBlCtl + 8, fBlDutyKept); wr(fBlCtl, fBlCtlKept); }
+        }
         if (fBlDark) {
             fBlDark = false;
             const uint32_t c = rd(fBlCtl);
@@ -1584,6 +1646,8 @@ public:
                       gDownWaitMs, fDownWaits, fDownTimeouts, fDownLastMs, fDownMaxMs, fDownNow, fWsaa);
         o += snprintf(b + o, n - o, "handshake: will-change to %u flags %08x | pwrs %u at %u ms | cena %08x value %u (x%u) enab %08x value %u\n",
                       fDiagWillState, fDiagWillFlags, fDiagPwrs, fDiagPwrsMs, fDiagCena, fDiagCenaV, fDiagCenaN, fDiagEnab, fDiagEnabV);
+        o += snprintf(b + o, n - o, "given back since start (xefb_restore %d): power sequencer or PWM %u (last %x), PHY %u (last %03x), cursor %u\n",
+                      gRestore, fLostSeqN, fLostSeq, fLostPhyN, fLostPhy, fLostCurN);
         for (unsigned i = 0; i < XIFB_SLEEP_N && o < (int)n - 64; i++)
             o += snprintf(b + o, n - o, "%06x %-20s %08x %08x%s\n", kXifbSleepRegs[i].off, kXifbSleepRegs[i].name, fSnapDown[i],
                           fSnapUp[i], fSnapDown[i] != fSnapUp[i] ? "  *" : "");
@@ -1607,7 +1671,7 @@ public:
     // framebuffer gone first its display sleep never completes: no lock screen, and a 30 s PM timeout at system sleep.
     // Going down from 2 therefore waits on a thread call for WindowServer's WSAA sleep, at most xefb_down_wait_ms;
     // PM gets an ack time now and the acknowledgement afterwards.
-    static int gDownWaitMs, gScalerFix;
+    static int gDownWaitMs, gScalerFix, gRestore;
     thread_call_t fDownCall = nullptr; unsigned long fDownOrd = 0; IOService *fDownDev = nullptr;
     volatile uint32_t fWsaa = 0; volatile bool fWsAsleep = false;
     uint32_t fDownWaits = 0, fDownTimeouts = 0, fDownLastMs = 0, fDownMaxMs = 0, fDownNow = 0;
@@ -2088,7 +2152,8 @@ private:
         map->release(); return true;
     }
     // the VBT in the firmware's OpRegion: at its raw VBT address when it gives one, else in mailbox 4 (intel_opregion_setup)
-    int vbtMinBrightness(IOPCIDevice *pci) {
+    // auxWait: xifbVbtAuxWait() of the same table
+    int vbtMinBrightness(IOPCIDevice *pci, uint32_t *auxWait = nullptr) {
         const uint32_t asls = pci ? pci->configRead32(0xfc) : 0;
         if (!asls || asls == ~0u || (asls & 0xfff)) return -1;
         const uint32_t rs = 8192; int min = -1;
@@ -2098,8 +2163,8 @@ private:
             uint64_t pa = (uint64_t)xifbLe(r + 0x3be, 4) << 32 | xifbLe(r + 0x3ba, 4);
             if (major >= 2 && (xifbLe(r + 0x58, 4) & 4) && pa && n >= 64 && n <= (1u << 20)) {
                 if (major > 2 || minor >= 1) pa += asls;             // 2.0 gives a physical address, later ones an offset
-                if (uint8_t *v = (uint8_t *)IOMalloc(n)) { if (physCopy(pa, v, n)) min = xifbVbtMinBrightness(v, n); IOFree(v, n); }
-            }
+                if (uint8_t *v = (uint8_t *)IOMalloc(n)) { if (physCopy(pa, v, n)) { min = xifbVbtMinBrightness(v, n); if (auxWait) *auxWait = xifbVbtAuxWait(v, n); } IOFree(v, n); }
+            } else if (auxWait) *auxWait = xifbVbtAuxWait(r + 0x400, 0x1800);
             if (min < 0) min = xifbVbtMinBrightness(r + 0x400, 0x1800);
         }
         IOFree(r, rs);
@@ -2126,8 +2191,10 @@ private:
         }
         // an OLED panel, most likely. Off unless xeintelfbaux=1: only seen working on one laptop, not on ours
         int aux = 0; PE_parse_boot_argn("xeintelfbaux", &aux, sizeof aux);
-        BlAux a;
-        if (aux == 1 && fEdidLen && fBlAux.probe(a, fEdid, fEdidLen)) {
+        // with it, +2: turned on as 0.3.0 did, without the wait and the check; +4: 0x344 bit 7 always out
+        BlAux a; const bool want = aux > 0 && (aux & 1);
+        if (want) { uint32_t w = 30; vbtMinBrightness(pci, &w); fBlAux.wait = w < 30 ? 30 : w > 500 ? 500 : w; auxFlags((uint32_t)aux); }
+        if (want && fEdidLen && fBlAux.probe(a, fEdid, fEdidLen)) {
             uint32_t min = 0;
             if (PE_parse_boot_argn("xeintelfbblmin", &min, sizeof min) && min <= 64) fBlAux.min = min * fBlAux.max / 255;
             fBlPeriod = fBlAux.max; fBlMin = fBlAux.min;
@@ -2138,7 +2205,7 @@ private:
             return;
         }
         note("XeFBBrightness", "off: no PWM left running by the firmware (%08x, %08x)%s", rd(XIFB_BL_CTL), rd(XIFB_BL_CTL + XIFB_BL_STEP),
-             aux == 1 ? ", nor a level over AUX" : "; for an OLED panel try xeintelfbaux=1");
+             want ? ", nor a level over AUX" : "; for an OLED panel try xeintelfbaux=1");
     }
 public:
     IODeviceMemory *getApertureRange(IOPixelAperture ap) override {
@@ -2672,6 +2739,7 @@ OSDefineMetaClassAndStructors(XeGfxIntelFramebuffer, IONDRVFramebuffer)
 XeGfxIntelFramebuffer *XeGfxIntelFramebuffer::gFb;
 int XeGfxIntelFramebuffer::gDownWaitMs = 2000;
 int XeGfxIntelFramebuffer::gScalerFix = 7;
+int XeGfxIntelFramebuffer::gRestore = 7;
 bool XeGfxIntelFramebuffer::gHidpiNative = false;
 int XeGfxIntelFramebuffer::gColSets, XeGfxIntelFramebuffer::gColFlags, XeGfxIntelFramebuffer::gColUs;
 SYSCTL_INT(_debug, OID_AUTO, xefb_colour_sets, CTLFLAG_RD | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gColSets, 0, "times the pipe's colour stages were set");
@@ -2679,6 +2747,8 @@ SYSCTL_INT(_debug, OID_AUTO, xefb_colour_flags, CTLFLAG_RD | CTLFLAG_LOCKED, &Xe
 SYSCTL_INT(_debug, OID_AUTO, xefb_colour_us, CTLFLAG_RD | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gColUs, 0, "last write of the colour stages, us");
 SYSCTL_INT(_debug, OID_AUTO, xefb_scaler_fix, CTLFLAG_RW | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gScalerFix, 0,
            "display 13, at the next change of size: 1 underrun recovery off, 2 programmed pipe slots, 4 plane slots");
+SYSCTL_INT(_debug, OID_AUTO, xefb_restore, CTLFLAG_RW | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gRestore, 0,
+           "after a sleep, give back what the display lost, and only that: 1 panel power sequencer and backlight period, 2 the port's PHY, 4 the cursor (default 7; boot-arg xeintelfbrestore)");
 SYSCTL_INT(_debug, OID_AUTO, xefb_down_wait_ms, CTLFLAG_RW | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gDownWaitMs, 0,
            "longest wait, ms, for WindowServer to blank the display before the framebuffer powers down (0: no wait)");
 int XeGfxIntelFramebuffer::powerCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req)
@@ -2781,6 +2851,30 @@ int XeGfxIntelFramebuffer::sleepInfoCtl(struct sysctl_oid *oidp, void *arg1, int
 }
 SYSCTL_PROC(_debug, OID_AUTO, xefb_sleep_info, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED, nullptr, 0,
             XeGfxIntelFramebuffer::sleepInfoCtl, "A", "sleep diagnostic (-xefbsleep): display registers on the way down and up");
+int XeGfxIntelFramebuffer::auxCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req)
+{
+    int v = gFb ? (gFb->fBlAux.kind ? 1 : 0) | (gFb->fBlAux.old ? 2 : 0) | (gFb->fBlAux.noSdp ? 4 : 0) : 0, e = sysctl_handle_int(oidp, &v, 0, req);
+    if (e || !req->newptr) return e;
+    if (!gFb || !gFb->fBlAux.kind) return ENOTSUP;
+    if (v < 0 || v > 7 || !(v & 1)) return EINVAL;
+    if (gFb->fPowerLock) IOLockLock(gFb->fPowerLock);
+    gFb->auxFlags((uint32_t)v);
+    if (gFb->fPowerLock) IOLockUnlock(gFb->fPowerLock);
+    return 0;
+}
+SYSCTL_PROC(_debug, OID_AUTO, xefb_aux, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0, XeGfxIntelFramebuffer::auxCtl, "I",
+            "brightness over AUX (boot-arg xeintelfbaux), from the next time the panel is turned on: 1 in use, +2 as 0.3.0 did it, +4 the panel never lets the video signal override it");
+int XeGfxIntelFramebuffer::auxInfoCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req)
+{
+    char b[320]; const XifbAuxBl z = {}, &x = gFb ? gFb->fBlAux : z;
+    if (!x.kind) snprintf(b, sizeof b, "not in use");
+    else snprintf(b, sizeof b, "%s%s | turned on %u, told again %u, found off later %u, given up %u | last: asked %u, says %u, 344 %02x to %02x, hello %u ms (wait %u) | level %u, %u sent, %u failed",
+                  x.kind == XifbAuxBl::NITS ? "Intel nits" : "VESA level", x.old ? ", 0.3.0's way" : "", x.ons, x.again, x.late, x.lost, x.asked, x.got, x.was, x.now, x.helloMs,
+                  x.wait, x.level, x.sets, x.errs);
+    return SYSCTL_OUT(req, b, strlen(b) + 1);
+}
+SYSCTL_PROC(_debug, OID_AUTO, xefb_aux_info, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED, nullptr, 0,
+            XeGfxIntelFramebuffer::auxInfoCtl, "A", "brightness over AUX: how often the panel had to be told again after a wake");
 // the first framebuffer to start with registers gets the controls; the kext stays loaded once one has started
 void XeGfxIntelFramebuffer::powerStart()
 {
@@ -2797,6 +2891,8 @@ void XeGfxIntelFramebuffer::powerStart()
     if (PE_parse_boot_argn("xeintelfbpipemisc", &misc, sizeof misc) && misc == 1 && miscCapable())
         if (IOLock *l = flipLock()) { IOLockLock(l); gPipeMisc = 1; miscWrite(); IOLockUnlock(l); }
     sysctl_register_oid(&sysctl__debug_xefb_down_wait_ms);
+    sysctl_register_oid(&sysctl__debug_xefb_aux); sysctl_register_oid(&sysctl__debug_xefb_aux_info);
+    PE_parse_boot_argn("xeintelfbrestore", &gRestore, sizeof gRestore); sysctl_register_oid(&sysctl__debug_xefb_restore);
     sysctl_register_oid(&sysctl__debug_xefb_colour_sets); sysctl_register_oid(&sysctl__debug_xefb_colour_flags); sysctl_register_oid(&sysctl__debug_xefb_colour_us);
     uint32_t v = 0;
     if (PE_parse_boot_argn("xeintelfbpower", &v, sizeof v) && v) { const IOReturn e = powerSet(v); XIFBLOG("power: xeintelfbpower=%x gives 0x%x", v, e); }

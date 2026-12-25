@@ -68,6 +68,7 @@ static nvmtl_translate_fn xlate;
 #include <unistd.h>
 #include "nvmtl_pretranslate.h"
 #include "nvmtl_cache_file.h"
+#include "xg_subgroup.h"   // <wtl/>
 int nvmtl_vk_lost(void);
 // The cache tag: the translator build (sha256-<64 hex>, 71 characters) plus every mode suffix. This buffer was 80 bytes,
 // so a tag with -u2 and -p5 had room for only "-a" of "-as1", and any suffix after it was silently dropped: entries
@@ -154,6 +155,18 @@ static nvmtl_promote_uniform_fn xlate_promote_uniform;
 typedef int (*nvmtl_tile_rewrite_fn)(const char *, uint32_t, uint32_t, uint32_t, uint8_t **, size_t *, char *, size_t);
 static nvmtl_tile_rewrite_fn xlate_tile_rewrite;
 
+// <wtl> Intel's Gfx12 has no cooperative matrix, so the translator's form of a simdgroup_half8x8 product (OpCooperativeMatrixMulAddKHR)
+// is refused there. The translator has a second form, with shuffles, behind NVMTL_MATRIX8_SHUFFLE. The variable itself would
+// reach a second Metal driver in the same process (NullMoth's, for an NVIDIA card) and every child, so only this translator's own getenv
+// says it is set. The translator and the cache tag stay the same: a new tag makes WindowServer translate everything again
+// at the next login. nvmtl_cache_read leaves out the few entries made in the other form.
+static int xg_simd32_wanted(void);                                             // nvmtl_vk.c
+static int nvmtl_rebind_import(const void *inside, const char *symbol, void *repl);   // nvmtl_vk.c
+static char *xg_translator_getenv(const char *name) {
+    char *v = getenv(name);
+    return v || !name || strcmp(name, "NVMTL_MATRIX8_SHUFFLE") ? v : (char *)"1";
+}
+// </wtl>
 static int nvmtl_xlate_ready(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -182,6 +195,9 @@ static int nvmtl_xlate_ready(void) {
           if (h && strcmp(gXlateTag, "untagged") && nvmtl_typed_dummies_wanted()) strlcat(gXlateTag, "-td1", sizeof gXlateTag); }
         if (!h) { nvlog("translate: dlopen(%s): %s", NVMTL_XLATE_LIB, dlerror()); return; }
         xlate = (nvmtl_translate_fn)dlsym(h, "nvmtl_translate");
+        if (xlate && xg_simd32_wanted()) {   // <wtl/>
+            const int rb = nvmtl_rebind_import((const void *)xlate, "_getenv", (void *)xg_translator_getenv);
+            nvlog("translate: products of half 8x8 matrices %s", rb > 0 ? "are made of shuffles" : "keep the cooperative matrix form: _getenv was not rebound"); }
         { char tid[1200];
           nvlog("translate: opened %s (cache tag %s)%s", nvmtl_image_ident((const void *)xlate, tid, sizeof tid), gXlateTag,
                 xlate ? "" : " - it has NO nvmtl_translate"); }
@@ -1220,6 +1236,7 @@ static NSData *nvmtl_cache_read(NSString *path) {
         }
         return nil;
     }
+    if (xg_simd32_wanted() && xg_spirv_declares(b, n, 6022)) { free(b); return nil; }   // <wtl/> made with cooperative matrices (xg_translator_getenv): translated again
     return [NSData dataWithBytesNoCopy:b length:n freeWhenDone:YES];
 }
 // 0 on success, else the errno (or -1 when the device was lost and nothing was written)

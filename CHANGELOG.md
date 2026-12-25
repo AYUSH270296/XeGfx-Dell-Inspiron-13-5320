@@ -8,11 +8,29 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   This is what keeps the GPU from being lost when macOS wakes by itself during a sleep (issue 6). On the G15, a night of 7.4 hours on battery in Deep Idle: down and up nine times, most of them
   maintenance wakes followed by another sleep, no GPU lost, no failed submission, and the same battery use as a night without it (about 1 W). On the ASUS ROG of issue 6 (`46a6`): three sleeps on AC, no GPU lost;
   its last one ended in a full wake by a timer, not in the short maintenance wake that used to lose the GPU. Those runs turned it on with the sysctl. From the start of the boot, with `xegfxpm=1` on 0.3.0, it ran on the same ROG (sleeps of 16 and 53 minutes) and on a Honor MagicBook V14 (`46a6`, two short sleeps), no GPU lost (issue 17); the new default itself was not run yet.
-  With S3, on an XPS 13 9320 (`a7a0`, issue 15), the GPU came back but the screen stayed black. Not tried with hibernation.
+  With S3, on an XPS 13 9320 (`a7a0`, issue 15), the GPU came back but the screen stayed black: see the next entry. Not tried with hibernation.
+- **What S3 takes from the built-in panel is given back** ([#15](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/15)). S3 cuts the display's power, and the log of that XPS shows what the driver did not write back: the period of the
+  backlight's PWM (zero, so no light), the delays of the panel's power sequencer, the set-up of the port's PHY and the cursor's control register. They are now saved on the way down, whatever power state macOS asks for first,
+  and written on the way up in i915's order, each one only if it differs. The PHY and the cursor are touched only after a power cut, which the power sequencer's delays show, so Deep Idle gets no new write:
+  in the G15's log eight sleeps with 19 exits from DC9 never changed them, and the model checks that nothing is written then. If DC9 alone takes the PHY's set-up, it is left as before, with a line in the log.
+  **Not tried on a machine with S3 yet.** Tested only against a model of the registers (`tools/tests/test_xifb_lost.sh`, with fourteen mistakes planted, all noticed); the register addresses were checked by reading them on the G15.
+  That the missing period is what kept the screen black is our reading of the log, not proven. `debug.xefb_sleep_info` counts what was given back and now lists the PHY too.
+  On by default; `debug.xefb_restore` (boot-arg `xeintelfbrestore`) picks the parts: 1 power sequencer and PWM, 2 PHY, 4 cursor, 0 for none.
+- **Brightness over AUX (`xeintelfbaux=1`): after a sleep the panel is told its level in Linux's order, and asked whether it took it** ([#13](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/13)).
+  On the VivoBook of that issue one of four sleeps woke to a black screen, with the link trained and macOS alive. We think the panel did not keep its brightness settings; **that is not proven, and this was not tried on such a panel yet.**
+  Now the driver waits after telling the panel who drives it (the time in the firmware's table, 30 ms or more), writes the level before turning AUX brightness on, never turns on below the lowest level, then reads both back and tells the panel again,
+  up to three times. If a later brightness change finds the panel no longer listening, it is turned on again. A panel that answers nothing gets one try, not four. Tested against a model of the panel (`tools/tests/test_xifb_auxbl.sh`, with nine mistakes planted, all noticed), where 0.3.0's order ends dark
+  if the panel needs 25 ms to get ready. `sysctl debug.xefb_aux_info` counts all of this. `xeintelfbaux=3` goes back to 0.3.0's way; `xeintelfbaux=5` also keeps bit 7 of DPCD 0x344 out (i915 keeps it on a panel that claims SDP colorimetry, as this one does).
+  Nothing changes on a panel dimmed by PWM.
+- **Compute shaders that work with SIMD groups give the right numbers** ([#19](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/19)). The driver tells apps that a SIMD group has 32 threads, but Mesa built many of
+  these shaders for 16: `simd_sum(1)` answered 16, and a product of two `simdgroup_float8x8` was wrong in all 64 values. A shader whose result can depend on the width is now built for 32; every other shader keeps the width Mesa chose.
+  Products of `simdgroup_half8x8` did not build at all, for want of matrix hardware; they are now made of ordinary operations. And three convolution shaders for matrix hardware (`nvconvm3_s`, `m4_s`, `m5_s`) are no longer tried on Intel, so their messages are gone.
+  Tested on the G15 (`g15/medir/grupo32.m`, `grupo32-meio.m`): every product right in groups of 32 to 128 threads, and the other compute benches give what they gave. Speed: the same in Apple's blur, Lanczos, median and matrix shaders, and in our nine small shaders from 2% slower (matrix products) to twice as fast (prefix sums).
+  On by default: `NVMTL_SIMD32=0` (with `NVMTL_PROCESS_ENV=1`) or 65536 added to the second number in `xe-live` goes back. Shaders are not compiled again after the update.
 - **A release build can time WindowServer's passes**, to see where the GPU's time goes while a window moves: 131072 added to the second number in `xe-live`, which only root can write. Off by default, and it stops by itself after two minutes.
   The log is `nvmtl-passtime-<pid>.log` in WindowServer's temporary folder; `g15/medir/passadas-janela.sh` turns it on, reads it and puts the file back. Until now this needed a development build.
-- **With the HiDPI modes on (`xeintelfbhidpi=1`), System Settings should list the panel's own size twice**: the shrunk 4K desktop and the plain 1x mode, as "low resolution". It showed one line for both,
-  always the 4K one. Checked only against the system's own list code with the new flag, not on a machine yet. `xeintelfbhidpi=3` keeps the old list.
+- **With the HiDPI modes on (`xeintelfbhidpi=1`), System Settings lists the panel's own size twice**: the shrunk 4K desktop and the plain 1x mode, as "low resolution". It showed one line for both,
+  always the 4K one. Confirmed on the G15. `xeintelfbhidpi=3` keeps the old list.
 
 ## rodgod-rr 0.3.0 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)
 

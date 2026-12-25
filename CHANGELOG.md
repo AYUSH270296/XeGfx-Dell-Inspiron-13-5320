@@ -8,7 +8,7 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 
 - **GC6 for a laptop's NVIDIA GPU: it sleeps while no app uses it, and powers off where the laptop allows it. Beta, off by default** (`nvrmgc6=1`), tested on one laptop only.
   It needs the two NullMoth kexts in the zip, changed by us, and no kext written for one laptop. Where the power cannot be cut the GPU stays in GC6, still powered, and the driver says why.
-  A start guard counts each start with it: if the Mac hangs, restarts or shuts down before the start is confirmed, the next one comes up without GC6, until you allow it again.
+  A start guard counts each start with it: if the Mac hangs before the start is confirmed, the next one comes up without GC6, until you allow it again. A hang during the sleep of the Mac is not covered.
   To go back, take the boot argument out. See [the guide](docs/INSTALL.md#gc6-for-the-nvidia-gpu-beta).
 - **XeGfx Setup: NVIDIA GC6 in the Mux Switch tab.** It shows the state, the counters, what is missing and why the power is not cut, and turns GC6 on and off in the EFI of a USB stick or a copy,
   with the earlier `config.plist` kept beside it. The rescue stick is made with GC6 off.

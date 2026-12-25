@@ -93,7 +93,7 @@ func gc6Line(_ f: GC6Facts) -> GC6Line {
     if s.heldOff {
         return GC6Line(status: .warning, title: Loc("GC6 desligado pela proteção de partida", "GC6 is off, by the start guard"),
             detail: [f.starts == 0 ? Loc("A próxima partida tenta de novo.", "The next start tries it again.")
-                : Loc("A última partida com ele acabou antes de ser confirmada: o Mac travou, reiniciou ou desligou cedo. Por isso esta veio sem ele.", "The last start with it ended before it was confirmed: the Mac hung, or was restarted or shut down early. So this one came up without it.")],
+                : Loc("A última partida com ele acabou antes de ser confirmada: o Mac travou ou desligou de repente. Por isso esta veio sem ele.", "The last start with it ended before it was confirmed: the Mac hung or went off at once. So this one came up without it.")],
             retry: f.starts != 0) }
     var l: GC6Line
     switch s.state {
@@ -110,7 +110,7 @@ func gc6Line(_ f: GC6Facts) -> GC6Line {
             + (s.backMs > 0 ? Loc(" Última volta: \(s.backMs) ms.", " Last way back: \(s.backMs) ms.") : Loc(""))) }
     if s.cutBusy > 0 { l.detail.append(Loc("Corte adiado \(s.cutBusy) vezes: algo estava em uso.", "Power cut put off \(s.cutBusy) times: something was in use.")) }
     if !s.why.isEmpty && s.why != s.cutWhy { l.detail.append(Loc(s.why)) }
-    if s.state != "lost" && f.starts != 0 { l.detail.append(Loc("Partida ainda não confirmada: falta a placa dormir e voltar uma vez, ou o Mac ficar 3 minutos de pé. Se reiniciar agora, a próxima vem sem o GC6.", "This start is not confirmed yet: the GPU has to sleep and come back once, or the Mac has to be up for 3 minutes. If you restart now, the next one comes up without GC6.")) }
+    if s.state != "lost" && f.starts != 0 { l.detail.append(Loc("Partida ainda não confirmada: falta a placa dormir e voltar uma vez. Se o Mac travar antes disso, a próxima vem sem o GC6.", "This start is not confirmed yet: the GPU has to sleep and come back once. If the Mac hangs before that, the next one comes up without GC6.")) }
     return l
 }
 func noCutText(_ why: String) -> Loc {

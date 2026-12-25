@@ -80,7 +80,7 @@ What to expect:
 - **Whether your laptop allows the power to be cut is known only after the first start with it.** Where it does not, the GPU sleeps in GC6 but stays powered, and saves less. `CutWhy` has the reason. `nvrmgc6=2` never cuts it, to compare.
 - Opening an app can wake the GPU for a moment, even one that then uses the Intel GPU: NullMoth's Metal plugin starts the NVIDIA GPU when an app only lists the GPUs.
 - NVIDIA's own code refuses GC6 for some GPUs. `State` is then `off`, and `Why` has the reason.
-- **A start guard.** Each start with it counts as unconfirmed until the GPU slept and came back once, or the desktop was up for 3 minutes. If the Mac hangs, restarts or shuts down before, the next start comes up without GC6, on purpose. It stays that way until you click **Try again…** in the tab, or run `sudo nvram nvrm-gc6-starts=%00` and restart. A hang later than that is not seen by the guard: take the boot argument out.
+- **A start guard.** Each start with it counts as unconfirmed until the GPU slept and came back once, slept for a while with the desktop up for 3 minutes, or the Mac was shut down or restarted in order. If the Mac hangs or loses power before that, the next start comes up without GC6, on purpose. It stays that way until you click **Try again…** in the tab, or run `sudo nvram nvrm-gc6-starts=%00` and restart. A hang later than that, such as one during the sleep of the Mac, is not seen by the guard: take the boot argument out.
 
 To go back, take `nvrmgc6=1` out of the boot arguments and restart.
 

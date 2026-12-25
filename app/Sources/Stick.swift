@@ -71,7 +71,7 @@ private func files(_ u: URL) throws -> [String: Data] {
         sync()
         guard try files(efi) == all else { throw EFIError("O que foi gravado não confere.", "What was written does not match.") }
         let e = try EFIFolder(v), o = EFIOptions(rescue: true)
-        if e.changed { try e.undo() }                              // the disk's EFI came from a stick the app had prepared
+        try e.withoutOurs()                                        // the disk's EFI came from a stick the app had prepared, or has GC6 on: a rescue does without
         try e.apply(o, expected: try e.plan(o))
     } catch {
         if f.fileExists(atPath: efi.path) { try? f.removeItem(at: efi) }

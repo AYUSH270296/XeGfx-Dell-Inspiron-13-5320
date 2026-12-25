@@ -93,8 +93,9 @@ if [ -z "${SEM_MUX:-}" ]; then
   ( cd "$M" && shasum -a 256 -c --quiet SHA256SUMS ) || { echo "kexts do mux em $M nao conferem"; exit 1; }
   c=$(grep -oE '[0-9a-f]{8}' "$M/ORIGEM" | head -1); git -C "$S" cat-file -e "$c^{commit}" || { echo "commit $c do mux nao esta em $S"; exit 1; }
   mkdir "$P/nullmoth-mux"; cp "$M/NVRM" "$M/NVRMFB" "$P/nullmoth-mux/"
+  git -C "$S" show "$c:kexts/NVRM/Info.plist" > "$P/nullmoth-mux/NVRM-Info.plist"; plutil -lint -s "$P/nullmoth-mux/NVRM-Info.plist"   # instalar.sh takes the new libraries from it
   for f in LICENSE NOTICE licenses/NVIDIA-open-gpu-kernel-modules-COPYING.txt; do git -C "$S" show "$c:$f" > "$P/nullmoth-mux/$(basename "$f")"; done
-  printf 'NVRM and NVRMFB of the NullMoth NVIDIA driver (https://github.com/nullmoth/nvidia-macos-driver), v3.4.1, modified for the display mux of hybrid laptops.\nNot made or supported by NullMoth. Beta. Source: https://github.com/rodgod-rr/nvidia-macos-driver, branch g15-341, commit %s\nPolyForm Noncommercial License 1.0.0 (LICENSE here); parts from NVIDIA open-gpu-kernel-modules, MIT (NVIDIA-open-gpu-kernel-modules-COPYING.txt here).\n' "$(git -C "$S" rev-parse "$c")" > "$P/nullmoth-mux/README"
+  printf 'NVRM and NVRMFB of the NullMoth NVIDIA driver (https://github.com/nullmoth/nvidia-macos-driver), v3.4.1, modified for the display mux and the GC6 power saving of hybrid laptops.\nNot made or supported by NullMoth. Beta. Source: https://github.com/rodgod-rr/nvidia-macos-driver, branch '"${XEGFX_MUX_RAMO:-g15-341}"', commit %s\nPolyForm Noncommercial License 1.0.0 (LICENSE here); parts from NVIDIA open-gpu-kernel-modules, MIT (NVIDIA-open-gpu-kernel-modules-COPYING.txt here).\n' "$(git -C "$S" rev-parse "$c")" > "$P/nullmoth-mux/README"
 fi
 git -C "$R" describe --always --dirty > "$P/VERSAO"
 ( cd "$P" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 shasum -a 256 > SHA256SUMS )

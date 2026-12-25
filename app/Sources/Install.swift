@@ -259,5 +259,5 @@ struct DriverBox: View {
     private func turnOn() { let prompt = L("O XeGfx Setup vai ligar o driver de novo.", "XeGfx Setup will turn the driver on again.")
         work(Loc("Ligando…", "Turning on…")) { _ = try await Task.detached { try asRoot(turnOnScript, prompt: prompt) }.value; return Loc("Pronto. Vale no próximo boot.", "Done. It takes effect at the next start.") } }
     private func remove() { let prompt = L("O XeGfx Setup vai remover o driver.", "XeGfx Setup will remove the driver.")
-        work(Loc("Removendo…", "Removing…")) { _ = try await Task.detached { try asRoot(removeScript, prompt: prompt) }.value; return Loc("Removido. Reinicie.", "Removed. Restart.") } }
+        work(Loc("Removendo…", "Removing…")) { _ = try await Task.detached { try asRoot(removeScript, prompt: prompt) }.value; return Loc("Removido. Reinicie.", "Removed. Restart.") + gc6Left(currentArgs()) } }
 }

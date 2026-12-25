@@ -12,6 +12,7 @@ import SwiftUI
         if let i = a.firstIndex(of: "--install-script") { exit(installScriptCommand(Array(a[(i + 1)...]))) }
         if let i = a.firstIndex(of: "--stick") { exit(stickCommand(Array(a[(i + 1)...]))) }
         if let i = a.firstIndex(of: "--efi") { exit(efiCommand(Array(a[(i + 1)...]))) }
+        if let i = a.firstIndex(of: "--gc6") { exit(gc6Command(Array(a[(i + 1)...]))) }
         if let i = a.firstIndex(of: "--bar-image"), i + 1 < a.count { MainActor.assumeIsolated { barPicture(a[i + 1]) }; return }
         MainActor.assumeIsolated {
             let app = NSApplication.shared, delegate = AppDelegate()

@@ -22,7 +22,7 @@ private let argTexts: [(String, Loc)] = [
     ("-hclpe", Loc("Núcleos LP-E (Panther Lake) à parte dos E", "LP-E cores (Panther Lake) apart from the E ones")),
     ("hcpl1=", Loc("Limite de energia do processador, em watts", "CPU power limit, in watts")), ("ctrsmt=", Loc("Modo do CpuTopologyRebuild", "CpuTopologyRebuild mode")),
     ("-nvoff", Loc("Driver da NVIDIA desligado", "NVIDIA driver off")), ("nvfb=", Loc("Tela pelo driver da NVIDIA", "Display through the NVIDIA driver")),
-    ("nvaccel=", Loc("Aceleração do driver da NVIDIA", "NVIDIA driver acceleration")), ("amfi", Loc("Conferência de assinaturas do macOS (AMFI)", "macOS signature checks (AMFI)")),
+    ("nvrmgc6=", Loc("NVIDIA dorme quando ociosa, GC6 (beta)", "NVIDIA GPU sleeps when idle, GC6 (beta)")), ("nvaccel=", Loc("Aceleração do driver da NVIDIA", "NVIDIA driver acceleration")), ("amfi", Loc("Conferência de assinaturas do macOS (AMFI)", "macOS signature checks (AMFI)")),
     ("-v", Loc("Mostra o texto do boot", "Shows the boot text")), ("keepsyms=", Loc("Nomes nos relatórios de pânico", "Names in panic reports")), ("debug=", Loc("Depuração do kernel", "Kernel debugging")),
     ("msgbuf=", Loc("Tamanho do log do kernel", "Kernel log size")), ("alcid=", Loc("Layout do áudio", "Audio layout")), ("npci=", Loc("Ajuste do PCI", "PCI workaround")),
     ("revpatch=", Loc("Opções do RestrictEvents", "RestrictEvents options")), ("-wegnoegpu", Loc("Desliga a GPU dedicada (WhateverGreen)", "Turns the discrete GPU off (WhateverGreen)")),

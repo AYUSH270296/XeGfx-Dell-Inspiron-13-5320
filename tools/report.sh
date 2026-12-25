@@ -13,7 +13,7 @@ echo "panel"; ioreg -lw0 -r -c XeGfxIntelFramebuffer -d1 2>/dev/null | grep -oE 
 ioreg -rc AppleIntelPanelA -d1 2>/dev/null | grep -q AppleIntelPanelA && echo "  PNLF backlight device: yes" || echo "  PNLF backlight device: no"
 echo "boot args (xegfx only): $(s kern.bootargs | tr ' ' '\n' | grep -E '^-?xe(gfx|intelfb)' | tr '\n' ' ')"
 echo "kexts"; kmutil showloaded 2>/dev/null | grep -oE '(org\.watchthelight|com\.nullmoth)\.[A-Za-z.]+ \([^)]*\)' | sed 's/^/  /'
-echo "counters"; sysctl -a 2>/dev/null | grep -E '^debug\.(xegfx|nvaccel)_' | grep -vE '^debug\.xegfx_log' | cut -c1-200 | sed 's/^/  /'
+echo "counters"; sysctl -a 2>/dev/null | grep -E '^debug\.(xegfx|nvaccel)_' | grep -vE '^debug\.xegfx_log' | awk '{ print substr($0, 1, /^debug\.xegfx_(eb|pages):/ ? 2200 : 200) }' | sed 's/^/  /'
 echo "log (last 150 lines)"; sysctl -b debug.xegfx_log 2>/dev/null | tr -d '\000' | tail -150 | sed 's/^/  /'
 } | sed -E -e 's/[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/<uuid>/g' -e 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/<mac>/g' -e 's#/Users/[^/ ]+#/Users/<user>#g' \
   -e "s/$(id -un)/<user>/g" -e "s/$(hostname -s | sed 's/[^A-Za-z0-9-]/./g')/<host>/g"

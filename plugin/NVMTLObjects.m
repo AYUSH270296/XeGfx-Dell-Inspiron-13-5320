@@ -8393,7 +8393,7 @@ static void nvmtl_late_present(void) {
 // 128, for the other processes, read when each starts: small tables that grow, and system Metal libraries mapped (nvmtl_small_start, off by default);
 // 256, likewise: what a shader declares but cannot use costs nothing (nvmtl_live_reads, off by default); 512 for WindowServer and 1024 for the other
 // processes, read when each starts: the GuC low latency hint (nvmtl_vk.c, off by default); 32768, re-read like the first number: WindowServer waits for
-// the windows it reads, not the apps that drew them (xg_readerwait.h, off by default). A file without it means 0; no file means 1.
+// the windows it reads, not the apps that drew them (xg_readerwait.h, off by default); 262144: with 32768, for how long depends on the display's rate. A file without it means 0; no file means 1.
 // 512 constant tables read as one block; read when the process starts, so it needs a restart to change (WindowServer survives a logout).
 // 2097152 surface textures kept 1.5 s for the next wrap (NVMTLDevice.m), 268435456 half constants read together, 536870912 shared blocks, 1073741824 list of the memory in use.
 #define NVMTL_XE_LIVE_DEFAULT (512u | 8192u | 16384u | 2097152u | 33554432u | 67108864u | 268435456u | 536870912u | 1073741824u)

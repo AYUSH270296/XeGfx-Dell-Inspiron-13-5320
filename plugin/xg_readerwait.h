@@ -15,20 +15,31 @@
 //    read the layer with the CPU: those wait for the GPU (nvmtl_rw_asked).
 //  - none took over 6 ms to finish in the last half second, waited for or not, and fewer than three are on their way: a loaded GPU must
 //    not make the compositor wait.
+// 262144, off by default: the 6 ms become three quarters of the fastest display's frame (6.2 ms at 120 Hz, 12.5 at 60), which the
+// compositor works out and says, and one late window is not enough: it takes one twice that late, or more than one in four late. With a limit over 7 ms two
+// may be on their way, not three, or the slower windows it lets through could add up to the 30 ms after which the compositor reads anyway. In a
+// 3840x2160 desktop one window in ten took over 6 ms, so the app was waiting by itself nearly all the time. NVMTL_READER_LATE=<us>
+// for one process, 0 the fixed 6 ms.
 #ifndef XG_READERWAIT_H
 #define XG_READERWAIT_H
 #include <notify.h>
 #include <dlfcn.h>
 #include <execinfo.h>
 #define NVMTL_RW_NOTE     "org.xegfx.nvmtl.reader-waits"
+#define NVMTL_RW_NOTE_LATE "org.xegfx.nvmtl.reader-late"   // state: how long a layer may take, in us; 0 the fixed limit
 #define NVMTL_RW_FRESH_NS (2000ull * 1000 * 1000)
 #define NVMTL_RW_HOLD_NS  (4000ull * 1000 * 1000)
 #define NVMTL_RW_LATE_NS  (6ull * 1000 * 1000)     // a layer that took this long to finish: the app waits by itself for a while
 #define NVMTL_RW_BACK_NS  (500ull * 1000 * 1000)
+#if NVMTL_RELEASE
+#define NVMTL_RW_TELL     5000
+#else
+#define NVMTL_RW_TELL     50
+#endif
 #define NVMTL_RW_MAX_NS   (30ull * 1000 * 1000)    // the reader's bound per command buffer
 @interface NVMTLCommandBuffer () { @public NSMutableArray *_rwReads; uint64_t _rwLeftAt, _rwAt; uint32_t _rwId, _rwAsked; BOOL _rwLeaves; } @end
 @interface NVMTLTexture () { @public uint32_t _rwSeen; int8_t _rwLayer; } @end
-static _Atomic unsigned gRwOut, gRwLeft, gRwStayed; static _Atomic uint64_t gRwLateUntil;
+static _Atomic unsigned gRwOut, gRwLeft; static _Atomic uint64_t gRwLateUntil;
 static uint64_t nvmtl_rw_now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 static int nvmtl_rw_ws(void) { static int ws = -1; if (ws < 0) ws = getprogname() && !strcmp(getprogname(), "WindowServer"); return ws; }
 static int nvmtl_rw_key(void) {
@@ -37,7 +48,37 @@ static int nvmtl_rw_key(void) {
 }
 static int nvmtl_rw_token(void) { static int tok = -1; static dispatch_once_t once; dispatch_once(&once, ^{ int t; if (notify_register_check(NVMTL_RW_NOTE, &t) == NOTIFY_STATUS_OK) tok = t; }); return tok; }
 
+static int nvmtl_rw_late_token(void) { static int tok = -1; static dispatch_once_t once; dispatch_once(&once, ^{ int t; if (notify_register_check(NVMTL_RW_NOTE_LATE, &t) == NOTIFY_STATUS_OK) tok = t; }); return tok; }
+
 // The compositor's side.
+static uint64_t nvmtl_rw_frame_us(void) {   // one frame of the fastest display that runs, as IOFramebuffer publishes it; 0 unknown
+    io_iterator_t it = 0; io_service_t o; uint64_t best = 0;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOFramebuffer"), &it) != KERN_SUCCESS) return 0;
+    while ((o = IOIteratorNext(it))) {
+        uint64_t v[2] = {0, 0}; CFStringRef k[2] = {CFSTR("IOFBCurrentPixelCount"), CFSTR("IOFBCurrentPixelClock")};
+        for (int i = 0; i < 2; i++) {
+            CFTypeRef n = IORegistryEntryCreateCFProperty(o, k[i], kCFAllocatorDefault, 0);
+            if (n && CFGetTypeID(n) == CFNumberGetTypeID()) CFNumberGetValue(n, kCFNumberSInt64Type, &v[i]);
+            if (n) CFRelease(n);
+        }
+        IOObjectRelease(o);
+        const uint64_t us = v[1] > 1000000 && v[0] < (1ull << 32) ? v[0] * 1000000 / v[1] : 0;
+        if (us >= 2000 && us <= 50000 && (!best || us < best)) best = us;
+    }
+    IOObjectRelease(it);
+    return best;
+}
+static void nvmtl_rw_say_late(void) {   // every two seconds at most, off the compositor's thread
+    static _Atomic unsigned n; static _Atomic uint64_t was;
+    const BOOL on = (nvmtl_xe_live2_raw() & 262144u) != 0;
+    if (atomic_fetch_add(&n, 1) % 4 || (!on && !atomic_load(&was))) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        const uint64_t f = on ? nvmtl_rw_frame_us() : 0, us = f ? MIN(MAX(f * 3 / 4, 6000), 16000) : 0;
+        const int t = nvmtl_rw_late_token();
+        if (t < 0 || atomic_exchange(&was, us) == us) return;
+        notify_set_state(t, us); nvlog("reader-waits: a window may take %llu us (a frame is %llu)", (unsigned long long)us, (unsigned long long)f);
+    });
+}
 static _Atomic uint64_t gRwSaid;   // when it last told the apps that it waits
 static BOOL nvmtl_rw_reader(void) {
     if (!nvmtl_rw_ws()) return NO;
@@ -50,6 +91,7 @@ static void nvmtl_rw_say(void) {   // at each commit; the notify call itself at 
     if (said && now - said < 500000000ull) return;
     if (!atomic_compare_exchange_strong(&gRwSaid, &said, now)) return;
     const int t = nvmtl_rw_token(); if (t >= 0) notify_set_state(t, now);
+    nvmtl_rw_say_late();
     if (!said) nvlog("reader-waits: this process waits for the windows it reads (state %s)", t >= 0 ? "published" : "NOT published");
 }
 static NVMTLCommandBuffer *nvmtl_rw_other_queue(NVMTLCommandBuffer *cb, NVMTLTexture *r);   // NVMTLEventSync.m: this process writes r on another queue
@@ -89,11 +131,23 @@ static void nvmtl_rw_wait(NVMTLCommandBuffer *cb) {   // before the submit, outs
 }
 
 // The app's side.
+static _Atomic uint64_t gRwLateNs;   // the limit the compositor gave; 0 the fixed one
+// Whether the app must wait by itself for a while, from how long each layer took. One late layer adds 3, one in time takes 1 away.
+static int nvmtl_rw_slow(int *score, uint64_t took, uint64_t limit) {
+    if (took <= limit) { if (*score > 0) --*score; return 0; }
+    *score += 3;
+    if (took <= limit * 2 && *score < 12) return 0;
+    *score = 0; return 1;
+}
 static BOOL nvmtl_rw_told(void) {   // does the compositor wait? Asked four times a second at most.
     static _Atomic uint64_t asked, state; const uint64_t now = nvmtl_rw_now(); uint64_t at = atomic_load(&asked);
     if ((!at || now - at > 250000000ull) && atomic_compare_exchange_strong(&asked, &at, now)) {
         uint64_t s = 0; const int t = nvmtl_rw_token(); if (t < 0 || notify_get_state(t, &s) != NOTIFY_STATUS_OK) s = 0;
         atomic_store(&state, s);
+        static int64_t env = -2; if (env == -2) { const char *e = getenv("NVMTL_READER_LATE"); env = e && *e >= '0' && *e <= '9' ? strtoll(e, NULL, 10) : -1; }
+        uint64_t l = 0; const int tl = env < 0 ? nvmtl_rw_late_token() : -1;
+        if (env >= 0) l = (uint64_t)env; else if (tl < 0 || notify_get_state(tl, &l) != NOTIFY_STATUS_OK) l = 0;
+        atomic_store(&gRwLateNs, l >= 1000 && l <= 50000 ? l * 1000 : 0);
     }
     const uint64_t s = atomic_load(&state); return s && (s > now || now - s < NVMTL_RW_FRESH_NS);
 }
@@ -108,10 +162,14 @@ static BOOL nvmtl_rw_leave(NVMTLCommandBuffer *cb) {   // at commit, before the 
     if (!key || !nvmtl_busy_marks_on() || cb->_parts.count || !cb->_surfDirty.count || cb->_presentations.count || cb->_present || cb->_scheduleAfterPublish) return NO;
     for (NVMTLTexture *t in cb->_surfDirty) if (!nvmtl_rw_layer(t->_parent ? t->_parent : t)) return NO;
     const uint64_t now = cb->_rwAt = nvmtl_rw_now();
-    if (key < 2 && (!nvmtl_rw_told() || now < atomic_load(&gRwLateUntil) || atomic_load(&gRwOut) >= 3)) { atomic_fetch_add(&gRwStayed, 1); return NO; }
+    static _Atomic unsigned why[3];   // waited for: the compositor said nothing, a late window, enough on their way
+    if (key < 2) {
+        const int w = !nvmtl_rw_told() ? 0 : now < atomic_load(&gRwLateUntil) ? 1 : atomic_load(&gRwOut) >= (atomic_load(&gRwLateNs) > 7000000 ? 2 : 3) ? 2 : -1;
+        if (w >= 0) { atomic_fetch_add(&why[w], 1); return NO; }
+    }
     atomic_fetch_add(&gRwOut, 1); cb->_rwLeftAt = now; cb->_rwLeaves = YES;
     const unsigned n = atomic_fetch_add(&gRwLeft, 1) + 1;
-    if (n == 1 || n % 5000 == 0) nvlog("reader-waits: %u window updates handed over without waiting, %u waited for", n, atomic_load(&gRwStayed));
+    if (n == 1 || n % NVMTL_RW_TELL == 0) nvlog_every("reader-waits: %u window updates handed over without waiting; waited for: %u nobody waits, %u after a late one, %u enough on their way", n, atomic_load(&why[0]), atomic_load(&why[1]), atomic_load(&why[2]));
     return YES;
 }
 // What a return address on the stack of a "scheduled" wait says: 1 the layer goes to the compositor, or its old drawable is let go;
@@ -140,7 +198,10 @@ static void nvmtl_rw_asked(NVMTLCommandBuffer *cb) {
 static void nvmtl_rw_landed(NVMTLCommandBuffer *cb) {
     if (!cb->_rwAt) return;   // not a layer's
     const uint64_t now = nvmtl_rw_now();
-    if (now - cb->_rwAt > NVMTL_RW_LATE_NS) atomic_store(&gRwLateUntil, now + NVMTL_RW_BACK_NS);
+    static _Atomic int score;   // two finishing at once may lose one count
+    const uint64_t took = now - cb->_rwAt, limit = atomic_load(&gRwLateNs); int k = atomic_load(&score);
+    if (limit ? nvmtl_rw_slow(&k, took, limit) : took > NVMTL_RW_LATE_NS) atomic_store(&gRwLateUntil, now + NVMTL_RW_BACK_NS);
+    atomic_store(&score, k);
     cb->_rwAt = 0;
     if (cb->_rwLeftAt) { cb->_rwLeftAt = 0; atomic_fetch_sub(&gRwOut, 1); }
 }

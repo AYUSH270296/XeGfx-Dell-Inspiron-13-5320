@@ -22,6 +22,11 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   2.8 ms or more per frame on the G15 with the 3840x2160 desktop, and none in 1920x1080. With the switch the answer gives the mode's size, as Apple's Tiger Lake driver does. The copy is gone, and WindowServer
   now draws straight into the X-tiled screen, which is faster per pixel. GPU time per frame on the G15 (16 EU, 3840x2160 desktop, 60 Hz, one run each way in the same boot): moving a window 8.5 -> 4.0 ms,
   changing its content 9.5 -> 5.6 ms, resizing it 25.2 -> 16.3 ms (33 -> 47 frames per second). In the panel's own size the answer is the same as before, byte for byte. One sleep in Deep Idle with it on came back well. Not tried yet in long use.
+- **A switch, off, for windows that take longer to draw** (262144 of the second number in `xe-live`, only with 32768, re-read while running). With 32768 WindowServer waits for an app's window instead of the app,
+  but a single window that took over 6 ms gave the wait back to the app for half a second. In a 3840x2160 desktop one in ten takes that long, so the app was waiting by itself nearly all the time.
+  The limit is now three quarters of the display's frame (6.2 ms at 120 Hz, 12.5 at 60) and one late window is not enough. On the G15 (3840x2160, 60 Hz, a window with text resized without pause, 4 runs each way
+  in one process with the installed WindowServer): 42 -> 49 steps and 40 -> 46 frames per second. With a second window moving at the same time there was no gain and no loss. A program that takes 15 ms or more per frame waits by itself, as before.
+  No wrong picture in the checks between two processes. Not tried yet with the switch on for the whole system.
 - **A larger desktop (`xeintelfbhidpi=1`) no longer shakes after a sleep** on display 12. Deep Idle puts the display in DC9, which takes the pipe's scaler, and the driver gave back everything but that:
   on the G15 the first sleep with the 3840x2160 desktop came back with a shaking picture, until the resolution was changed. Display 13 already had it. The plane's address, lost the same way, is given back too.
   The change is tested against a model of the registers, and the same sleep was repeated once on the G15 (3 minutes): the log shows the scaler lost and given back, and the picture was right.

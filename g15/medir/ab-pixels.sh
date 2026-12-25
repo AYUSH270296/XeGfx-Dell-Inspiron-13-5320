@@ -7,7 +7,10 @@ R=$(cd "$(dirname "$0")/../.." && pwd); [ "$(id -u)" = 0 ] && [ -n "$SUDO_USER" 
 [ -x "$R/out/pixels" ] || { echo "falta out/pixels (compilar: swiftc -O g15/medir/pixels.swift -o out/pixels)"; exit 1; }
 F=${1:-1200}; V=${2:-2}; case "$F$V" in *[!0-9]*|"") echo "MHz e voltas sao numeros"; exit 1;; esac
 c() { sysctl -n debug.xegfx_freq | grep -oE "$1 [0-9]+" | head -1 | cut -d' ' -f2; }
-MI=$(c min); MA=$(c max); RF=$(sysctl -n debug.xeaccel_boost); [ -n "$MI" ] && [ -n "$MA" ] && [ -n "$RF" ] || { echo "sem debug.xegfx_freq ou debug.xeaccel_boost"; exit 1; }
+# o reforco sobe o piso por uma fracao de segundo quando a tela se mexe: desliga e espera soltar, senao ele e lido como se fosse o piso de sempre
+RF=$(sysctl -n debug.xeaccel_boost); if [ -n "$RF" ] && [ "$RF" != 0 ]; then trap 'sysctl -w debug.xeaccel_boost="$RF" >/dev/null' EXIT
+  sysctl -w debug.xeaccel_boost=0 >/dev/null; for _ in $(seq 1 50); do [ "$(sysctl -n debug.xeaccel_boost_now)" = 0 ] && [ "$(c min)" != "$(c RP0)" ] && break; sleep 0.1; done; fi
+MI=$(c min); MA=$(c max); [ -n "$MI" ] && [ -n "$MA" ] && [ -n "$RF" ] || { echo "sem debug.xegfx_freq ou debug.xeaccel_boost"; exit 1; }
 { [ "$F" -ge "$MI" ] && [ "$F" -le "$MA" ]; } || { echo "o relogio vai de $MI a $MA MHz"; exit 1; }
 volta() { sysctl -w debug.xegfx_freq_min="$MI" debug.xegfx_freq_max="$MA" debug.xeaccel_boost="$RF" >/dev/null
   echo "relogio de volta em $(c min)-$(c max) MHz, reforco $(sysctl -n debug.xeaccel_boost)"; }

@@ -84,6 +84,9 @@ func diagnose() -> Diagnosis {
     if has("CpuTopologyRebuild") {
         add("ctr", "CpuTopologyRebuild", args.contains("ctrsmt=off") ? .info : .warning, Loc("use o IntelHybridCores no lugar dele (issue 7)", "use IntelHybridCores in its place (issue 7)")) }
 
+    let g6 = readGC6Facts()
+    if g6.laptop, gc6On(args) || g6.status?.heldOff == true { let l = gc6Line(g6); add("gc6", Loc("GC6 da NVIDIA", "NVIDIA GC6"), l.status, l.title) }
+
     // the video driver, only when it is there
     if video.installed {
         let stage = sysInt("debug.xegfx_stage") ?? 0

@@ -1,5 +1,5 @@
 // A mesma animacao de janela em 1080p, 1440p, 1800p e 4K reduzido (xeintelfbhidpi=1): o que cresce com os pixels e a GPU desenhando ou a
-// memoria; o que nao muda e custo fixo (CPU, envio, espera). Troca o modo sozinho (na maior taxa da tela), na ida e na volta; se morrer, o macOS repoe o modo.
+// memoria; o que nao muda e custo fixo (CPU, envio, espera). Troca o modo sozinho (na taxa de TAXA=, ou a maior), na ida e na volta; se morrer, o macOS repoe o modo.
 //   swiftc -O g15/medir/pixels.swift -o out/pixels && out/pixels [voltas=3]        (com o relogio da GPU fixo: sudo bash g15/medir/ab-pixels.sh)
 // GPU por quadro: tempo ocupado do motor de desenho (debug.xegfx_busy, soma todos os processos) / quadros que chegaram a tela.
 import AppKit
@@ -33,8 +33,10 @@ struct M { var passos = 0.0, s = 0.0, quadros = 0.0, gpu = 0.0, ws = 0.0, app = 
 let d = CGMainDisplayID(), antes = CGDisplayCopyDisplayMode(d)!
 let todos = (CGDisplayCopyAllDisplayModes(d, [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary) as? [CGDisplayMode]) ?? []
 guard antes.pixelWidth == antes.width else { print("comece no modo normal da tela, sem HiDPI"); exit(1) }
-// na maior taxa da tela: a 60 Hz o ritmo bate no teto e esconde o gargalo
-let base = todos.filter { $0.width == antes.width && $0.height == antes.height && $0.pixelWidth == antes.pixelWidth }.max { $0.refreshRate < $1.refreshRate } ?? antes
+// TAXA=60 ou 120 escolhe a taxa; sem ela, a maior (a 60 Hz o ritmo bate no teto: la vale olhar a folga, nao os passos/s)
+let iguais = todos.filter { $0.width == antes.width && $0.height == antes.height && $0.pixelWidth == antes.pixelWidth }, taxa = Double(ProcessInfo.processInfo.environment["TAXA"] ?? "")
+if let t = taxa, !iguais.contains(where: { $0.refreshRate.rounded() == t }) { print("a tela nao tem \(Int(t)) Hz"); exit(1) }
+let base = iguais.filter { taxa == nil || $0.refreshRate.rounded() == taxa }.max { $0.refreshRate < $1.refreshRate } ?? antes
 // so tamanhos com linha multipla de 512 bytes: a tela em blocos vale em todos eles
 let grandes = todos.filter { $0.pixelWidth == 2 * $0.width && $0.pixelWidth > base.pixelWidth && $0.pixelWidth * 4 % 512 == 0 && $0.refreshRate.rounded() == base.refreshRate.rounded() }
 var modos = [base]; for m in grandes.sorted(by: { $0.pixelWidth < $1.pixelWidth }) where modos.last!.pixelWidth != m.pixelWidth { modos.append(m) }

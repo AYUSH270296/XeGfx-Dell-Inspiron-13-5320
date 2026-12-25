@@ -32,6 +32,12 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   The limit is now three quarters of the display's frame (6.2 ms at 120 Hz, 12.5 at 60) and one late window is not enough. On the G15 (3840x2160, 60 Hz, a window with text resized without pause, 4 runs each way
   in one process with the installed WindowServer): 42 -> 49 steps and 40 -> 46 frames per second. With a second window moving at the same time there was no gain and no loss. A program that takes 15 ms or more per frame waits by itself, as before.
   No wrong picture in the checks between two processes. Not tried yet with the switch on for the whole system.
+- **A switch, off, for apps that draw over what their window already held** (524288 of the second number in `xe-live`, read when each app starts). An app's window is linear memory, where drawing costs
+  this GPU about four times a tiled image. A window that is cleared first already goes through a tiled image (8192), but one that is only updated did not. It does now, where that pays: the old pixels of the area
+  drawn are copied in, and only that area is copied back. Areas do not tell how much is painted, so one command buffer in 8 counts its pixels, and the tiled image is used after two that would gain.
+  GPU time of a window of 1920x1080 on the G15, in a test program: three layers over the whole window 4.9 -> 2.1 ms, six 9.8 -> 3.2; at 3840x2160 three 19.7 -> 9.0, six 39 -> 14; one layer is left as it was.
+  Same pictures, byte for byte, in five random series of partial updates at four sizes, with copies, compute and the CPU in between. Not tried in real apps yet: 1048576 makes them say in the
+  system log how often they draw this way (`log show --predicate 'eventMessage CONTAINS "NVMTL: window:"'`), with or without the switch.
 - **A larger desktop (`xeintelfbhidpi=1`) no longer shakes after a sleep** on display 12. Deep Idle puts the display in DC9, which takes the pipe's scaler, and the driver gave back everything but that:
   on the G15 the first sleep with the 3840x2160 desktop came back with a shaking picture, until the resolution was changed. Display 13 already had it. The plane's address, lost the same way, is given back too.
   The change is tested against a model of the registers, and the same sleep was repeated once on the G15 (3 minutes): the log shows the scaler lost and given back, and the picture was right.

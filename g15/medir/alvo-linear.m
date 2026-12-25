@@ -33,7 +33,7 @@ int main(void) { @autoreleasepool { setvbuf(stdout, NULL, _IOLBF, 0);
     for (int r = 0; r < 8; r++) @autoreleasepool { if (cena == 8 || cena == 9) t = tex(s, f); id<MTLCommandBuffer> c = [q commandBuffer]; id<MTLRenderCommandEncoder> en = enc(c, t, YES);
       if (cena == 3) [en setFragmentTexture:t atIndex:0];
       if (cena != 7) { [en setRenderPipelineState:cena == 4 ? ph : pb]; camadas(en, 9, cena); }
-      if (cena == 2 || cena == 9) { id<MTLTexture> t3 = r & 1 ? [t newTextureViewWithPixelFormat:t.pixelFormat] : t; [en setRenderPipelineState:pg]; [en setFragmentTexture:t3 atIndex:0]; struct { float r[4], c[4]; } u = { { 0, -1, 1, 2 }, { 1, 1, 1, 1 } };
+      if (cena == 2 || cena == 9) { id<MTLTexture> t3 = r & 1 ? [t newTextureViewWithPixelFormat:t.pixelFormat] : t; [en setRenderPipelineState:pg]; [en setFragmentTexture:t3 atIndex:0]; struct { float r[4], c[4]; } u = { { .01f, -1, .99f, 2 }, { 1, 1, 1, 1 } };   // nao escreve a coluna que ela mesma le: sem valor certo
         [en setScissorRect:(MTLScissorRect){ 0, 0, W, H }]; [en setVertexBytes:&u length:sizeof u atIndex:0]; [en drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4]; }
       [en endEncoding];
       if (cena >= 10) { en = enc(c, t, NO); [en setRenderPipelineState:pb]; camadas(en, 3, 4); [en setScissorRect:(MTLScissorRect){ 0, 0, W, H }]; [en setRenderPipelineState:pg]; if (cena == 11) [en textureBarrier]; [en setFragmentTexture:t atIndex:0];

@@ -134,7 +134,10 @@ typedef struct { void *cb; void *fb; void *pool; void *dset[2]; void *depth_view
                     scr_bad: something in it needs the surface itself after a pass drew there, whether the stand-in is in use or not (the reason, g_scr_why) */
                  void *scr, *scr_dst, *scr_img, *scr_e, *scr_pre; uint32_t scr_was, scr_surf, scr_tsurf, scr_tid, scr_np, scr_w, scr_h;
                  uint8_t scr_bad, scr_first, scr_hold, scr_trk, scr_open, scr_read, scr_clr, scr_off;
-                 int32_t scr_sc[4], scr_ps[4], scr_out[4], scr_all[4]; uint64_t scr_sum; /* </wtl> */
+                 int32_t scr_sc[4], scr_ps[4], scr_out[4], scr_all[4]; uint64_t scr_sum;
+                 /* the same for an app's window, judged by the pixels painted (xg_apptile.h): at_on the mode, at_use the stand-in was wanted, at_pool
+                    counts them in at_n passes, at_clr pixels cleared, at_load the first pass kept what the window held, scr_ts the copy in wrote the start time */
+                 void *at_pool; uint32_t at_fmt; uint64_t at_clr; uint8_t at_on, at_use, at_n, at_open, at_kern, at_load, scr_ts; /* </wtl> */
                  struct nvmtl_cov *cov; uint8_t cov_lines;   /* <wtl> covered layers (nvmtl_cov_*) </wtl> */
                  void *bmem[192]; unsigned nbmem;   /* <wtl> use list, checking only: what the buffers and textures bound live in (nvmtl_vk_use_list) </wtl> */
                  /* passtime extras: draws, colour 0 (1 load, 2 linear memory), and a pipeline statistics pool for shaded pixels */
@@ -189,6 +192,7 @@ int  nvmtl_vk_buffer_create(size_t size, int host_visible, nvk_buffer *out);
    not every memory of the process (nvmtl_vk_use_list_mode: 0 off, 1 on, 2 check: list everything, count what is missing).
    how: 1 the memory belongs to one Metal resource, 0 it is shared and always listed. The arrays must live until the submit. </wtl> */
 int  nvmtl_vk_use_list_mode(void);
+void nvmtl_vk_scr_leave(nvk_cmdbuf *c);  /* <wtl/> an app starts on something else: its window gets back what the stand-in holds; outside a pass */
 void nvmtl_vk_scr_drop(nvk_cmdbuf *c);   /* <wtl> copy back what the stand-in of the screen holds and draw straight from here on; outside a pass */
 nvk_image *nvmtl_vk_scr_image(nvk_cmdbuf *c);   /* the stand-in, to be read whole instead of the surface; NULL when there is none </wtl> */
 /* <wtl> Covered layers (nvmtl_vk.c, nvmtl_cov_*): a rectangle Core Animation draws, where the CPU can read its vertices.

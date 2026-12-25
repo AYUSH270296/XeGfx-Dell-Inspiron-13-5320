@@ -8000,7 +8000,7 @@ int nvmtl_vk_cmd_begin(nvk_queue *q, nvk_cmdbuf *out)
         pvkCmdPipelineBarrier(out->cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
     }
     if (pvkGetCalibratedTimestampsEXT && g_timestamp_bits) {
-        VkQueryPoolCreateInfo qi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 2, 0 };
+        VkQueryPoolCreateInfo qi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 3, 0 };   // the third: when the copy that goes ahead started (nvmtl_scr_submit)
         VkQueryPool timing = nvmtl_tspool_pop();
         if (timing != VK_NULL_HANDLE || pvkCreateQueryPool(g_dev, &qi, NULL, &timing) == VK_SUCCESS) {
             out->timing_pool = timing;
@@ -8234,10 +8234,22 @@ static void nvmtl_lsh_finish(nvk_cmdbuf *c)
 // texture) copies back first and ends it for that command buffer. Copies cost: a frame with one pass is dearer this way, so it is used
 // only while the frames just before it would have gained, measured by the areas they drew.
 // Off by default: bit 4 of the second number in xe-live for WindowServer (re-read every 250 ms); NVMTL_SCREEN_TILED=1 for one process, 2 always.
+// The other processes, for their windows: 3 where the pixels painted say it pays (xg_apptile.h), 4 only counts. Off by default: 524288 and 1048576 of
+// the same number, read once; NVMTL_APP_TILED=1 and 3 for one process, 0 off, 2 (mode 5) always.
+#include "xg_apptile.h"
+static xg_at g_at; static pthread_mutex_t g_at_lock = PTHREAD_MUTEX_INITIALIZER; static int g_at_tell;
 static int nvmtl_scr_on(void)
 {
     static int env = -1, ws;
-    if (env < 0) { ws = getprogname() && !strcmp(getprogname(), "WindowServer"); const char *e = getenv("NVMTL_SCREEN_TILED"); env = e && (e[0] == '1' || e[0] == '2') ? e[0] - '0' : 0; }
+    if (env < 0) {
+        ws = getprogname() && !strcmp(getprogname(), "WindowServer"); const char *e = getenv("NVMTL_SCREEN_TILED"); int m = e && (e[0] == '1' || e[0] == '2') ? e[0] - '0' : 0;
+        if (!m && !ws && nvmtl_vk_vendor() == 0x8086) {
+            const char *a = getenv("NVMTL_APP_TILED"); const unsigned l = a ? 0 : nvmtl_xe_live_second();
+            g_at_tell = a ? a[0] != '0' : (l & 1048576u) != 0;
+            m = a ? (a[0] == '1' ? 3 : a[0] == '2' ? 5 : a[0] == '3' ? 4 : 0) : (l & 524288u) ? 3 : (l & 1048576u) ? 4 : 0;
+        }
+        env = m;
+    }
     return env ? env : ws && (nvmtl_xe_live2_raw() & 4u);
 }
 static _Atomic uint64_t g_scr_until, g_scr_stat[6];   // until when frames are expected to gain; command buffers seen, with the image, dropped early, Mpx/1000 drawn, copied back, copied in
@@ -8308,24 +8320,80 @@ nvk_image *nvmtl_vk_scr_image(nvk_cmdbuf *c)
     nvmtl_lsh_entry *e = (nvmtl_lsh_entry *)c->scr; if (!e) return NULL;
     c->scr_read = 1; return &e->img;
 }
+// An app starts on something else in the same command buffer: its window gets its pixels first. WindowServer binds what it reads, so its stand-in
+// can stay; an app may reach the window through a residency set, which says nothing here.
+void nvmtl_vk_scr_leave(nvk_cmdbuf *c)
+{
+    if (c->at_on < 3 || !c->scr_tid || c->in_rp) return;
+    if (c->scr) { nvmtl_scr_copy_back(c); c->scr = c->scr_dst = NULL; }
+    c->scr_off = 1;
+}
+static _Atomic uint64_t g_at_stat[10];   // passes over a window that clear it, that draw over it, that no stand-in can take; command buffers, in the stand-in, counted, that would gain; of those that draw over it: counted, Mpx/1000 painted, us/1000 gained
+static VkQueryPool g_at_pools[8]; static unsigned g_at_npools;   // idle, under g_at_lock
+static void nvmtl_at_start(nvk_cmdbuf *c, const nvk_image *t, int load)   // outside a pass
+{
+    int count = 0; VkQueryPool q = VK_NULL_HANDLE;
+    c->at_load = (uint8_t)load; c->at_fmt = t->fmt; c->at_kern = xg_copy_on(XG_COPY_SURFACES) && xg_copy_order(t->fmt) >= 0;
+    if (c->at_on < 3) return;
+    pthread_mutex_lock(&g_at_lock);
+    c->at_use = (uint8_t)(xg_at_want(&g_at, t->w, t->h, t->fmt, clock_gettime_nsec_np(CLOCK_UPTIME_RAW), &count) && c->at_on == 3);
+    if (count && g_at_npools) q = g_at_pools[--g_at_npools];
+    pthread_mutex_unlock(&g_at_lock);
+    if (!count || !g_pt_stats || c->pt_pool) return;
+    const VkQueryPoolCreateInfo qi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_PIPELINE_STATISTICS, 8, VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT };
+    if (!q && pvkCreateQueryPool(g_dev, &qi, NULL, &q) != VK_SUCCESS) return;
+    pvkCmdResetQueryPool(c->cb, q, 0, 8); c->at_pool = (void *)q;
+}
+static void nvmtl_at_release(nvk_cmdbuf *c)
+{
+    VkQueryPool q = (VkQueryPool)c->at_pool; if (!q) return; c->at_pool = NULL;
+    pthread_mutex_lock(&g_at_lock); if (g_at_npools < 8) { g_at_pools[g_at_npools++] = q; q = VK_NULL_HANDLE; } pthread_mutex_unlock(&g_at_lock);
+    if (q) pvkDestroyQueryPool(g_dev, q, NULL);
+}
+static void nvmtl_at_collect(nvk_cmdbuf *c)   // the command buffer completed
+{
+    uint64_t px[8] = {0}, sum = c->at_clr; if (!c->at_pool || !c->at_n || !c->scr_w) return;
+    if (pvkGetQueryPoolResults(g_dev, (VkQueryPool)c->at_pool, 0, c->at_n, sizeof px[0] * c->at_n, px, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
+    for (unsigned i = 0; i < c->at_n; i++) sum += px[i];
+    const uint64_t out = nvmtl_r_area(c->scr_all), in = !c->at_load ? 0 : c->scr_read ? (uint64_t)c->scr_w * c->scr_h : out;
+    pthread_mutex_lock(&g_at_lock); const double g = xg_at_result(&g_at, c->scr_w, c->scr_h, c->at_fmt, sum, out, in, c->at_kern); pthread_mutex_unlock(&g_at_lock);
+    atomic_fetch_add(&g_at_stat[5], 1); if (g > 100000.) atomic_fetch_add(&g_at_stat[6], 1);
+    if (c->at_load) { atomic_fetch_add(&g_at_stat[7], 1); atomic_fetch_add(&g_at_stat[8], sum / 1000); if (g > 0) atomic_fetch_add(&g_at_stat[9], (uint64_t)(g / 1000)); }
+}
+static void nvmtl_at_submit(const nvk_cmdbuf *c)
+{
+    const uint64_t n = atomic_fetch_add(&g_at_stat[3], 1) + 1; if (c->scr_e) atomic_fetch_add(&g_at_stat[4], 1);
+    if (!g_at_tell || !(n == 64 || n == 512 || !(n & 4095))) return;
+    uint64_t v[10]; for (int i = 0; i < 10; i++) v[i] = atomic_load(&g_at_stat[i]);
+#define U(x) ((unsigned long long)(x))
+    nvlog_raw("window: %llu command buffers drew one (now %ux%u), %llu in tiles; passes: %llu clear it, %llu draw over it, %llu no stand-in can take; counted %llu, %llu would gain; "
+        "of those that draw over it: %llu counted, %llu Mpx painted, %llu us to gain", U(v[3]), c->scr_w, c->scr_h, U(v[4]), U(v[0]), U(v[1]), U(v[2]), U(v[5]), U(v[6]), U(v[7]), U(v[8] / 1000), U(v[9]));
+#undef U
+}
 // At the start of a pass: 1 when it draws into the stand-in. Copies back first when this pass needs the surface itself.
 static int nvmtl_scr_pass(nvk_cmdbuf *c, const nvk_pass *ps, const nvk_pipeline *p, uint32_t ncol, const uint32_t *cf)
 {
     nvk_image *t = ps->col[0]; c->scr_trk = c->scr_open = 0;
     const int on = c->scr || c->scr_tsurf ? nvmtl_scr_on() : 0;
     if (!on && !c->scr) { if (c->scr_tsurf) nvmtl_scr_say(1); return 0; }
+    if (on >= 3) c->at_on = (uint8_t)on;   // <wtl/> an app's window
     int ok = t && t->linear && !t->storage && !c->in_rp && ncol == 1 && cf[0] && p->samples <= 1 && !p->has_depth && !p->view_mask && ps->layers <= 1 && !ps->ds && !ps->res[0] && t->bpp == 4 && t->mtl_type == 2
         && !ps->col_level[0] && !ps->col_layer[0] && cf[0] == t->fmt && (!ps->colfmt[0] || ps->colfmt[0] == t->fmt)
-        && ps->colw[0] == ps->w && ps->colh[0] == ps->h && t->w == ps->w && t->h == ps->h && (uint64_t)t->w * t->h >= 1000000u && nvmtl_hz_mode() <= 0;
+        && ps->colw[0] == ps->w && ps->colh[0] == ps->h && t->w == ps->w && t->h == ps->h && (uint64_t)t->w * t->h >= (on >= 3 ? (unsigned)XG_AT_MIN : 1000000u) && nvmtl_hz_mode() <= 0;
+    if (on >= 3 && t && t->linear && c->scr_tsurf && (uint64_t)t->w * t->h >= (unsigned)XG_AT_MIN) atomic_fetch_add(&g_at_stat[!ok ? 2 : (ps->load & NVMTL_LOAD_COLOUR(0)) ? 1 : 0], 1);
     int uses = t && t == c->scr_dst;
     for (uint32_t i = 0; i < NVMTL_NCOL; i++) { if (i && ps->col[i]) { ok = 0; uses |= ps->col[i] == c->scr_dst; } if (ps->res[i] && ps->res[i] == c->scr_dst) uses = 1; }
     if (c->scr && ((uses && (!ok || c->self_early)) || c->scr_off)) nvmtl_vk_scr_drop(c);
     if (!ok || !c->scr_tsurf || (c->scr && !uses)) return 0;
     if (c->scr_tid && (c->scr_tid != c->scr_tsurf || c->scr_w != t->w || c->scr_h != t->h)) return 0;   // one surface in each command buffer
+    if (on >= 3 && (c->scr_off || c->scr_bad)) return 0;   // <wtl/> the stand-in left, or would have: what comes after is not its gain
+    const int fresh = !c->scr_tid;
     c->scr_tid = c->scr_tsurf; c->scr_w = t->w; c->scr_h = t->h;
     c->scr_sc[0] = c->scr_sc[1] = 0; c->scr_sc[2] = (int32_t)t->w; c->scr_sc[3] = (int32_t)t->h; memset(c->scr_ps, 0, sizeof c->scr_ps); c->scr_trk = 1;
     const int clears = !(ps->load & NVMTL_LOAD_COLOUR(0));
-    if (!c->scr && !c->scr_e && !c->scr_off && c->scr_first && !c->self_early && c->nlshs < 8 && (on == 2 || clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < atomic_load(&g_scr_until))) {
+    if (on >= 3 && fresh) nvmtl_at_start(c, t, !clears);
+    if (on >= 3 && clears) c->at_clr += (uint64_t)t->w * t->h;
+    if (!c->scr && !c->scr_e && !c->scr_off && c->scr_first && !c->self_early && c->nlshs < 8 && (on == 2 || (on >= 3 ? c->at_use || on == 5 : clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < atomic_load(&g_scr_until)))) {
         VkCommandBuffer cb = VK_NULL_HANDLE; const VkCommandBufferAllocateInfo ai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, (VkCommandPool)c->pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1 };
         nvmtl_lsh_entry *e = nvmtl_lsh_get(t->fmt, t->bpp, t->w, t->h);
         if (e) c->lshs[c->nlshs++] = e;
@@ -8345,7 +8413,8 @@ static VkCommandBuffer nvmtl_scr_submit(nvk_cmdbuf *c)
     if (c->in_rp) return VK_NULL_HANDLE;
     const int early = c->scr_off || c->scr_bad;
     if (c->scr) { nvmtl_scr_copy_back(c); c->scr = c->scr_dst = NULL; }
-    if (c->scr_np) {
+    if (c->at_on >= 3) { if (c->scr_np) nvmtl_at_submit(c); }   // an app's window: judged when its pixels are counted
+    else if (c->scr_np) {
         const double whole = (double)c->scr_w * c->scr_h, area = (double)nvmtl_r_area(c->scr_all), gain = .46 * (double)c->scr_sum - (xg_copy_on(XG_COPY_SURFACES) ? .3 : .75) * area - .28 * (c->scr_read ? whole : area);
         const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         if (gain > .15 * whole) atomic_fetch_add(&g_scr_gain, 1);
@@ -8365,6 +8434,9 @@ static VkCommandBuffer nvmtl_scr_submit(nvk_cmdbuf *c)
           VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, (VkImage)c->scr_img, r },
         { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
           VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, (VkImage)e->img.img, r } };
+    if (c->timing_pool) {   // the GPU's time of this command buffer starts here
+        pvkCmdResetQueryPool(cb, (VkQueryPool)c->timing_pool, 2, 1); pvkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, (VkQueryPool)c->timing_pool, 2); c->scr_ts = 1;
+    }
     (pvkCmdPipelineBarrier)(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 2, pre);
     VkImageCopy rg = { { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { o[0], o[1], 0 }, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { o[0], o[1], 0 }, { (uint32_t)(o[2] - o[0]), (uint32_t)(o[3] - o[1]), 1 } };
     (pvkCmdCopyImage)(cb, (VkImage)c->scr_img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkImage)e->img.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
@@ -8592,6 +8664,7 @@ int nvmtl_vk_cmd_begin_pass(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p)
                   VkQueryPool sp; if (pvkCreateQueryPool(g_dev, &si, NULL, &sp) == VK_SUCCESS) { pvkCmdResetQueryPool(c->cb, sp, 0, 128); c->pt_spool = (void *)sp; c->pt_px = 1; } }
               if (c->pt_spool) pvkCmdBeginQuery(c->cb, (VkQueryPool)c->pt_spool, c->pt_n, 0); }
       } }
+    if (c->at_pool && c->scr_trk && c->at_n < 8 && !c->pt_spool) { pvkCmdBeginQuery(c->cb, (VkQueryPool)c->at_pool, c->at_n, 0); c->at_open = 1; }   // <wtl/>
     if (hzs) hz_pass_enter(c, hzs, hz_nodep);
     atomic_fetch_add(&g_bars[NVMTL_BARS_PASS], 1);
     if (hzs && hz_nodep && nvmtl_hz_mode() == 1) nvmtl_hz_begin_rendering(c, ps, p, ncol, cf);
@@ -9402,6 +9475,7 @@ void nvmtl_vk_cmd_end_render(nvk_cmdbuf *c) {
     if (c->hz_dyn) { pvkCmdEndRendering(c->cb); c->hz_dyn = 0; } else pvkCmdEndRenderPass(c->cb);
     nvmtl_np_pass_end(c->cb, c->np_in, c->np_wrote); c->np_in = 0;   // <wtl/>
     if (c->pt_open && c->pt_spool) pvkCmdEndQuery(c->cb, (VkQueryPool)c->pt_spool, c->pt_n);
+    if (c->at_open) { pvkCmdEndQuery(c->cb, (VkQueryPool)c->at_pool, c->at_n++); c->at_open = 0; }   // <wtl/>
     if (c->lsh) nvmtl_lsh_finish(c);
     if (c->scr_trk) nvmtl_scr_pass_end(c);   // <wtl/>
     nvmtl_order_barrier(c);
@@ -9415,6 +9489,7 @@ static void nvmtl_cmd_retire(nvk_cmdbuf *c)
     nvmtl_fcopy_release(c); nvmtl_lsh_release(c); nvmtl_cov_release(c); nvmtl_dup_release(c);
     nvmtl_counter_retire(c);
     nvmtl_vk_cmd_retire_occlusion(c);
+    nvmtl_at_release(c);   // <wtl/>
     if (c->timing_pool) {
         nvmtl_tspool_push((VkQueryPool)c->timing_pool);
         c->timing_pool = NULL;
@@ -9857,12 +9932,14 @@ int nvmtl_vk_submit_finish(nvmtl_inflight *f)
             sizeof pair, pair, 16, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
         if (qr == VK_SUCCESS && pair[1] && pair[3]) {
             c->timing.start_tick = pair[0]; c->timing.end_tick = pair[2]; c->timing.valid = 1;
+            if (c->scr_ts && pvkGetQueryPoolResults(g_dev, (VkQueryPool)c->timing_pool, 2, 1, 16, pair, 16, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS && pair[1])
+                c->timing.start_tick = pair[0];   // <wtl/>
             double a, b;
             if (nvmtl_vk_interval_seconds(&c->timing, &a, &b)) c->timing.valid = 0;
             else nvmtl_vk_gpu_prof_note(c, a, b);   // <wtl/>
         }
     }
-    nvmtl_dt_collect(c);
+    nvmtl_dt_collect(c); nvmtl_at_collect(c);   // <wtl/>
     if (c->pt_pool && c->pt_n) {
         uint64_t r[256] = {0}, px[128] = {0}; const unsigned n = c->pt_n;
         const int havepx = c->pt_spool && pvkGetQueryPoolResults(g_dev, (VkQueryPool)c->pt_spool, 0, n, sizeof(uint64_t) * n, px, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS;

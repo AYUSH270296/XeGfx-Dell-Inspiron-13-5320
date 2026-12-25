@@ -8180,6 +8180,7 @@ destinationBytesPerImage:(NSUInteger)img options:(MTLBlitOption)opt { NVPROF(NVP
                 e->_target->_parent != nil); } }
     if (e->_target) nvmtl_surface_cpu_dump(e->_target->_parent ?: e->_target);   // the final display surface is never sampled
     _c.scr_tsurf = 0;   // <wtl/>
+    if (_c.at_on) { NVMTLTexture *w = e->_target ? (e->_target->_parent ?: e->_target) : nil; if (!w || !w->_surf || IOSurfaceGetID(w->_surf) != _c.scr_tid) nvmtl_vk_scr_leave(&_c); }   // <wtl/>
     if (!_resources) _resources = [NVMTLResSet new];
     if (e->_target) [_resources addObject:e->_target];
     if (d.depthAttachment.texture) [_resources addObject:d.depthAttachment.texture];
@@ -8393,7 +8394,9 @@ static void nvmtl_late_present(void) {
 // 128, for the other processes, read when each starts: small tables that grow, and system Metal libraries mapped (nvmtl_small_start, off by default);
 // 256, likewise: what a shader declares but cannot use costs nothing (nvmtl_live_reads, off by default); 512 for WindowServer and 1024 for the other
 // processes, read when each starts: the GuC low latency hint (nvmtl_vk.c, off by default); 32768, re-read like the first number: WindowServer waits for
-// the windows it reads, not the apps that drew them (xg_readerwait.h, off by default); 262144: with 32768, for how long depends on the display's rate. A file without it means 0; no file means 1.
+// the windows it reads, not the apps that drew them (xg_readerwait.h, off by default); 262144: with 32768, for how long depends on the display's rate;
+// 524288, for the other processes, read when each starts: an app's window drawn over what it held goes through a tiled image where that pays (xg_apptile.h, off by default);
+// 1048576, likewise: they count such windows and say so in the system log. A file without it means 0; no file means 1.
 // 512 constant tables read as one block; read when the process starts, so it needs a restart to change (WindowServer survives a logout).
 // 2097152 surface textures kept 1.5 s for the next wrap (NVMTLDevice.m), 268435456 half constants read together, 536870912 shared blocks, 1073741824 list of the memory in use.
 #define NVMTL_XE_LIVE_DEFAULT (512u | 8192u | 16384u | 2097152u | 33554432u | 67108864u | 268435456u | 536870912u | 1073741824u)
@@ -8537,7 +8540,7 @@ static BOOL nvmtl_ws_read_back(NVMTLCommandBuffer *cb) {
         [self waitUntilCompleted]; nvtrace("CB done #%lu status %ld", k, (long)self.status); }
 }
 - (id<MTLComputeCommandEncoder>)computeCommandEncoder { NVPROF(NVP2_PASS);
-    _xeKinds |= 2;
+    _xeKinds |= 2; nvmtl_vk_scr_leave(&_c);   // <wtl/>
     NVMTLComputeCommandEncoder *e = [NVMTLComputeCommandEncoder new]; e->_cb = self; _nEnc++; return e;
 }
 - (id<MTLComputeCommandEncoder>)computeCommandEncoderWithDispatchType:(MTLDispatchType)t { NVPROF(NVP2_PASS);
@@ -8553,7 +8556,7 @@ static BOOL nvmtl_ws_read_back(NVMTLCommandBuffer *cb) {
 - (id<MTLResourceStateCommandEncoder>)resourceStateCommandEncoderWithDescriptor:(MTLResourceStatePassDescriptor *)d { return [self resourceStateCommandEncoder]; }
 - (id<MTLBlitCommandEncoder>)blitCommandEncoder { NVPROF(NVP2_PASS);
     nvmtl_g79_flush(self);
-    _xeKinds |= 1;
+    _xeKinds |= 1; nvmtl_vk_scr_leave(&_c);   // <wtl/>
     NVMTLBlitCommandEncoder *e = [NVMTLBlitCommandEncoder new]; e->_cb = self; e->_owner = self; _nEnc++; return e;
 }
 - (id<MTLAccelerationStructureCommandEncoder>)accelerationStructureCommandEncoder {

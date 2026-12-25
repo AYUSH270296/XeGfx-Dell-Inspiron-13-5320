@@ -16,6 +16,7 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 A=$(cd "$(dirname "$0")" && pwd); ACAO=${1:-}; RAIZ=${2:-}; RAIZ=${RAIZ%/}
 [ -f "$A/SHA256SUMS" ] && PACOTE=${PACOTE:-$A}   # rodando de dentro do zip de lancamento
 PACOTE=${PACOTE:-$(cd "$A/../../xegfx-build/pacote" 2>/dev/null && pwd -P)}
+case "$PACOTE" in "~/"*) PACOTE=$HOME/${PACOTE#"~/"};; esac   # zsh passes "PACOTE=~/..." as it is
 ASSINA=${ASSINA:-$(cd "$A/../../../tools" 2>/dev/null && pwd)/macos-amfi-assina.sh}
 EXT=$RAIZ/Library/Extensions; GB=$RAIZ/Library/GPUBundles; BASE=$RAIZ/Library/XeGfx-G15; BK=$BASE/backup
 KC=$RAIZ/Library/KernelCollections/AuxiliaryKernelExtensions.kc; LD=$RAIZ/Library/LaunchDaemons/g15.xegfx.plist
@@ -48,7 +49,7 @@ monta() {
   echo "colecao nova conferida: $(echo "$nova" | wc -l | tr -d ' ') kexts, os do dia a dia continuam"
 }
 confere_pacote() {
-  [ -n "$PACOTE" ] && [ -f "$PACOTE/SHA256SUMS" ] || { echo "falta o pacote (bash g15/empacotar.sh)"; exit 1; }
+  [ -n "$PACOTE" ] && [ -f "$PACOTE/SHA256SUMS" ] || { echo "falta o pacote${PACOTE:+ em $PACOTE} (bash g15/empacotar.sh)"; exit 1; }
   ( cd "$PACOTE" && shasum -a 256 -c SHA256SUMS --quiet ) || { echo "pacote alterado: rode g15/empacotar.sh de novo"; exit 1; }
 }
 # Um certificado proprio aceito pelo AMFI e coisa de cada maquina; sem ele, so quem pediu instala com assinatura ad hoc

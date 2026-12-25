@@ -1980,9 +1980,11 @@ private:
         return waitReg(0x46070, 1u << 30, 1u << 30, 2);
     }
     // in start(), after wmSetup()
+    static bool gHidpiNative;      // xeintelfbhidpi=3 leaves the panel's size as the native one, as before
     void hidpiSetup() {
         uint32_t on = 0;
         if (!PE_parse_boot_argn("xeintelfbhidpi", &on, sizeof on) || !on || !fSizes) return;
+        gHidpiNative = !(on & 2);
         const uint32_t pll = rd(0x46070), ctl = rd(0x46000), W = fSize[0].w, H = fSize[0].h;
         fCdRef = xifbCdclkRef(rd(0x51004)); fCdBase = fCdKhz = fCdRef * (pll & 0xffu) / 2;
         if (!isDisplay12() || (fDevice & 0xff00) == 0x4c00 || !fWmTop || !fCurReady || !panelCapable()) { note("XeFBHiDPI", "off: display not supported"); return; }
@@ -2659,6 +2661,9 @@ public:
         }
         if (fEdidLen && fMmW && fMmH) { info->imageWidth = (UInt16)fMmW; info->imageHeight = (UInt16)fMmH; }
         if (fSize[m >> 4].w >= fSize[0].w) info->flags |= kDisplayModeValidForHiResFlag;
+        // The 4K desktop is called the native size, so that Displays settings lists the panel's own size twice: the 2x
+        // desktop and the plain one, "low resolution". With the panel's as the native one both get one name and one line.
+        if (gHidpiNative && own && fBig && info->nominalWidth == 2u * fSize[0].w) info->flags |= kDisplayModeNativeFlag;
         return r;
     }
 };
@@ -2667,6 +2672,7 @@ OSDefineMetaClassAndStructors(XeGfxIntelFramebuffer, IONDRVFramebuffer)
 XeGfxIntelFramebuffer *XeGfxIntelFramebuffer::gFb;
 int XeGfxIntelFramebuffer::gDownWaitMs = 2000;
 int XeGfxIntelFramebuffer::gScalerFix = 7;
+bool XeGfxIntelFramebuffer::gHidpiNative = false;
 int XeGfxIntelFramebuffer::gColSets, XeGfxIntelFramebuffer::gColFlags, XeGfxIntelFramebuffer::gColUs;
 SYSCTL_INT(_debug, OID_AUTO, xefb_colour_sets, CTLFLAG_RD | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gColSets, 0, "times the pipe's colour stages were set");
 SYSCTL_INT(_debug, OID_AUTO, xefb_colour_flags, CTLFLAG_RD | CTLFLAG_LOCKED, &XeGfxIntelFramebuffer::gColFlags, 0, "in use: 1 linearization, 2 gamma, 4 matrix");

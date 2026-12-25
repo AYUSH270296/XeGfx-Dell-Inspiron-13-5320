@@ -83,14 +83,15 @@ template <class H> static bool xifbDc13Down(H &h, XifbDc13 &d, bool colours) {
 template <class H> static void xifbDc13Put(H &h, XifbDc13 &d, const uint32_t *reg, const uint32_t *val, unsigned n) {
     for (unsigned i = 0; i < n; i++) if (h.rd(reg[i]) != val[i]) { d.lost++; h.wr(reg[i], val[i]); }
 }
-// phy: port A's PHY as it was with the panel on, null to leave it alone. phyLost: what of it had to be written back
-template <class H> static void xifbDc13Up(H &h, XifbDc13 &d, const XifbPhy *phy = nullptr) {
+// phy, seq: port A's PHY and the power sequencer as they were with the panel on, null to leave the PHY alone. phyLost: what of it had
+// to be written back
+template <class H> static void xifbDc13Up(H &h, XifbDc13 &d, const XifbPhy *phy = nullptr, const XifbPwrSeq *seq = nullptr) {
     if (!d.on) return;
     d.phyLost = 0;
     h.wr(0x45504, h.rd(0x45504) & ~0xbu);                            // DC9 off, no other DC state
     h.wr(0x46430, h.rd(0x46430) | (1u << 15));                       // Wa_16013190616, before PW_1
     if (!xifbDc13Wait(h, 0x42000, 1u << 27, 1u << 27, 1000)) d.err |= 0x80;   // PG0's fuses
-    if (phy) d.phyLost = xifbPhyRestore(h, *phy);                    // i915: all combo PHYs, then PW_1
+    if (phy && seq) d.phyLost = xifbPhyRestore(h, *phy, *seq);       // i915: all combo PHYs, then PW_1
     for (unsigned i = 0; i < 6; i++) {
         const uint32_t req = 2u << (2 * kXifbDc13Well[i]), st = req >> 1, fuse = 1u << (26 - kXifbDc13Well[i]);
         if (!((d.w1 | d.w2) & req)) continue;

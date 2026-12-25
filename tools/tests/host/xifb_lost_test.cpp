@@ -3,6 +3,7 @@
 // display 13 laptop of issue 15 (before and after a sleep with the power cut).
 #include "xifb_lost.h"
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <set>
 #include <utility>
@@ -44,44 +45,58 @@ int main() {
     { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm);
       ok(p.held && g.log.empty(), "saving writes nothing");
       const auto was = g.r;
-      ok(!xifbPhyRestore(g, p) && !xifbPpsRestore(g, s) && !xifbPwmRestore(g, s, pwm) && g.log.empty() && g.r == was, "a sleep that keeps the power: not one write"); }
-    // Deep Idle on the Raptor Lake-S, five sleeps in its log: only COMP_DW0's low bits move (5f23, 5f24). The duty is 0 both times and the
-    // pipe's registers, cursor too, may be gone; none of that is a power cut. The last rounds change what was not in that log
-    for (int k = 0; k < 4; k++) {
+      ok(!xifbPhyRestore(g, p, s) && !xifbPpsRestore(g, s) && !xifbPwmRestore(g, s, pwm) && g.log.empty() && g.r == was, "a sleep that keeps the power: not one write"); }
+    // Deep Idle on the Raptor Lake-S, eight sleeps with DC9 in its log: only COMP_DW0's low bits move (5f23, 5f24). The duty is 0 both times
+    // and the pipe's registers, cursor too, may be gone; none of that is a power cut. The last rounds change what was not in that log
+    for (int k = 0; k < 5; k++) {
         Regs g = machine(); g.r[0x162100] = 0x80005f24; g.r[0xc720c] = 0x09c40001; g.r[0xc8258] = 0; g.r[0x70080] = 0x23;
         XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm);
         g.r[0x162100] = 0x80005f23; g.r[0x70080] = 0;
         if (k == 1) g.r[0x1628a0] ^= 3u << 29;
         if (k == 2) g.r[0x162124] = g.r[0x162128] = 0;
         if (k == 3) { g.r[0x162014] = 0; g.r[0x162120] = 0; g.r[0x162804] ^= 1u << 20; }
-        const auto was = g.r; static const char *w[4] = { "Deep Idle: no power cut, not one write", "  nor if the lanes' clock select moved", "  nor if the references did", "  nor any other field but COMP_INIT" };
-        const bool none = !xifbPowerCut(g, p, s) && !xifbPhyRestore(g, p) && !xifbPpsRestore(g, s) && !xifbPwmRestore(g, s, pwm);
-        ok(none && g.log.empty() && g.r == was, w[k]);
+        if (k == 4) for (auto &e : kXifbPhy) if (e.from != kXifbPhyMisc) g.r[e.from] &= ~e.mask;
+        const auto was = g.r; static const char *w[5] = { "Deep Idle: no power cut, not one write", "  nor if the lanes' clock select moved", "  nor if the references did", "  nor any other field but COMP_INIT", "  nor if DC9 took the whole PHY: left as it is, as before" };
+        const bool none = !xifbPowerCut(g, s) && !xifbPhyRestore(g, p, s) && !xifbPpsRestore(g, s) && !xifbPwmRestore(g, s, pwm);
+        ok(none && g.log.empty() && g.r == was && xifbPhyGone(g, p) == (k == 4), w[k]);
     }
-    { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); bool all = !xifbPowerCut(g, p, s);
-      for (uint32_t a : { 0x162100u, 0xc7208u, 0xc720cu, 0xc7204u }) { Regs c = g; c.r[a] = 0; all &= xifbPowerCut(c, p, s) && c.log.empty(); }
-      ok(all, "a power cut shows in any of four registers, and is only read"); }
+    { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); bool all = !xifbPowerCut(g, s);
+      for (uint32_t a : { 0xc7208u, 0xc720cu, 0xc7204u }) { Regs c = g; c.r[a] = 0; all &= xifbPowerCut(c, s) && c.log.empty(); }
+      ok(all, "a power cut shows in any of the sequencer's three registers, and is only read"); }
     { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); g.cut();
-      ok(xifbPowerCut(g, p, s) && g.log.empty(), "issue 15's S3 is one");
-      const uint32_t l = xifbPhyRestore(g, p);
+      ok(xifbPowerCut(g, s) && g.log.empty(), "issue 15's S3 is one");
+      const uint32_t l = xifbPhyRestore(g, p, s);
       ok(l && !xifbPhyLost(g, p) && phySame(g), "power cut: the PHY's set-up is back");
       ok(g.at(0x162100) > g.at(0x162124) && g.at(0x162100) > g.at(0x162120) && g.at(0x162100) > g.at(0x1626a0) && g.at(0x162014) > g.at(0x162100), "in i915's order: references, COMP_INIT, power down enable");
       ok((g.r[0x162100] & ~(1u << 31)) == 0x5f28, "the other bits of COMP_DW0 as the hardware has them now"); g.log.clear();
       g.r[0xc7204] = 0; ok(xifbPpsRestore(g, s) == XIFB_LOST_PPS && g.r[0xc7208] == 0x00010001 && g.r[0xc720c] == 0x01f40001 && g.r[0xc7204] == 0x60, "power sequencer: delays back, the panel's power not touched");
       ok(xifbPwmRestore(g, s, pwm) == XIFB_LOST_PWM && g.r[0xc8254] == 96000 && !(g.r[0xc8250] >> 31), "backlight: the period back, the PWM still off");
-      g.log.clear(); ok(!xifbPhyRestore(g, p) && !xifbPpsRestore(g, s) && !xifbPwmRestore(g, s, pwm) && g.log.empty(), "asked again: nothing more to do"); ok(!g.bad, "no bad access"); }
+      g.log.clear(); ok(!xifbPhyRestore(g, p, s) && !xifbPpsRestore(g, s) && !xifbPwmRestore(g, s, pwm) && g.log.empty(), "asked again: nothing more to do"); ok(!g.bad, "no bad access"); }
     { Regs g = machine(); XifbPwrSeq s = {}; xifbSeqSave(g, s, pwm); g.r[0xc8254] = 0;
       ok(xifbPwmRestore(g, s, pwm) && g.r[0xc8254] == 96000 && g.r[0xc8250] == 0x80000000 && !g.bad, "only the period lost, PWM running: stopped, changed, running again"); }
     { Regs g = machine(); XifbPwrSeq s = {}; xifbSeqSave(g, s, pwm); g.r[0xc7204] = 0x0f;
       ok(xifbPpsRestore(g, s) == 4 && g.r[0xc7204] == 0x6f, "only the cycle delay lost, panel on: its four switches stay"); }
     { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); g.cut(); xifbPhySave(g, p); xifbSeqSave(g, s, pwm);
-      xifbPhyRestore(g, p); xifbPpsRestore(g, s); xifbPwmRestore(g, s, pwm);
+      xifbPhyRestore(g, p, s); xifbPpsRestore(g, s); xifbPwmRestore(g, s, pwm);
       ok(phySame(g) && g.r[0xc7208] == 0x00010001 && g.r[0xc720c] == 0x01f40001 && g.r[0xc8254] == 96000, "a second sleep before anything was given back: the first values are kept"); }
-    { Regs g = machine(); g.r[0x162100] = 0x5f28; XifbPhy p = {}; xifbPhySave(g, p); g.r[0x162124] = 0;
-      ok(!p.held && !xifbPhyLost(g, p) && !xifbPhyRestore(g, p) && g.log.empty(), "a PHY the firmware never set up: left alone"); }
+    // a bad read while saving never replaces what is held, and one on the way up is not a loss
+    for (uint32_t v : { ~0u, 0u }) {
+        Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); bool all = true;
+        for (int k = 0; k < 8; k++) {
+            static const uint32_t reg[6] = { 0x162100, 0x64c00, 0xc7204, 0xc7208, 0xc720c, 0xc8254 };
+            Regs c = g; XifbPhy q = p; XifbPwrSeq t = s; for (auto &e : c.r) if (k == 6 || (k == 7 && e.first >> 12 == 0x162) || (k < 6 && e.first == reg[k])) e.second = v;
+            if (k != 1 || v) xifbPhySave(c, q);       // PHY_MISC zero is a good value
+            xifbSeqSave(c, t, pwm); all &= !memcmp(q.v, p.v, sizeof p.v) && !memcmp(&t, &s, sizeof s);
+            if (v && k == 6) all &= !xifbPowerCut(c, s) && !xifbPhyRestore(c, p, s) && !xifbPpsRestore(c, s) && !xifbPwmRestore(c, s, pwm) && c.log.empty();
+        }
+        ok(all, v ? "all ones, one register or all of them: nothing saved, nothing written" : "zeros, one register or all of them: the good values are kept"); }
+    { Regs g = machine(); XifbPwrSeq s = {}; xifbSeqSave(g, s, pwm); g.r[0x162100] = 0x5f28; XifbPhy p = {}; xifbPhySave(g, p); g.r[0x162124] = 0; g.r[0xc7208] = 0;
+      ok(!p.held && !xifbPhyLost(g, p) && !xifbPhyRestore(g, p, s) && g.log.empty(), "a PHY the firmware never set up: left alone"); }
     { Regs g = machine(); g.r[0x64c00] |= 1u << 23; XifbPhy p = {}; xifbPhySave(g, p); ok(!p.held, "nor one with its compensation powered down"); }
     { Regs g = machine(); XifbPwrSeq s = {}; xifbSeqSave(g, s, 0); g.cut(); ok(!s.period && !xifbPwmRestore(g, s, pwm) && !g.r[0xc8254], "brightness over AUX: the PWM is never touched"); }
-    { Regs g = machine(); XifbPhy p = {}; xifbPhySave(g, p); g.cut(); g.stuck.insert(0x162014); xifbPhyRestore(g, p); ok(xifbPhyLost(g, p) == 1u << 8, "a register that does not take its value: still reported as lost"); }
-    { Regs g = machine(); XifbPhy p = {}; xifbPhySave(g, p); g.r[0x162100] = 0x5f28; g.r[0x162124] = 0; ok(xifbPhyRestore(g, p) == (1u << 4 | 1u << 7) && g.log.size() == 2, "COMP_INIT and one reference lost: two writes"); }
+    { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); g.cut(); g.stuck.insert(0x162014); xifbPhyRestore(g, p, s); ok(xifbPhyLost(g, p) == 1u << 8, "a register that does not take its value: still reported as lost"); }
+    { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); g.r[0xc7208] = 0; g.r[0x162124] ^= 1;
+      ok(xifbPowerCut(g, s) && !xifbPhyRestore(g, p, s) && g.log.empty(), "power cut, but the firmware set the PHY up again its own way: left alone"); }
+    { Regs g = machine(); XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, pwm); g.r[0x162100] = 0x5f28; g.r[0x162124] = 0; g.r[0xc7208] = 0; ok(xifbPhyRestore(g, p, s) == (1u << 4 | 1u << 7) && g.log.size() == 2, "power cut, COMP_INIT and one reference lost: two writes"); }
     puts(bad ? "xifb_lost: FAILED" : "xifb_lost: ok"); return bad != 0;
 }

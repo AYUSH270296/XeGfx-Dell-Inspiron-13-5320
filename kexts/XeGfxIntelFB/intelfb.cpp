@@ -793,6 +793,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if ((v ^ fPower) & XIFB_PW_DCPR) wr(XIFB_DCPR2, (rd(XIFB_DCPR2) & ~0x0f000000u) | (v & XIFB_PW_DCPR ? 0x0f000000u : fFwDcpr2 & 0x0f000000u));
         if (fWmTop) wmWrite(v);
         if ((v & XIFB_PW_PSR) && !(fPower & XIFB_PW_PSR) && !psrEnable()) { v &= ~(XIFB_PW_PSR | XIFB_PW_DC); res = kIOReturnIOError; }
+        if ((v & XIFB_PW_DC) && (rd(XIFB_DC_STATE) & 0xbu) == 0) lostSave();   // the last moment when no read can meet DC5/DC6
         if ((v & XIFB_PW_DC) && !fPsrLate) { if (!dcSet(v & XIFB_PW_DC6 ? 2 : 1)) { dcSet(0); v &= ~XIFB_PW_DC; res = kIOReturnIOError; } }
         fPower = v;
         IOLockUnlock(fPowerLock);
@@ -931,7 +932,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
     struct LostIo { XeGfxIntelFramebuffer *f; uint32_t rd(uint32_t r) { return f->rd(r); } void wr(uint32_t r, uint32_t v) { f->wr(r, v); } };
     uint32_t pwmReg() { return fBlPeriod && !fBlAux.kind ? fBlCtl : 0; }
     void lostSave() {
-        LostIo io = { this }; fLostSeq = fLostPhy = 0;
+        LostIo io = { this };
         xifbSeqSave(io, fSeqKept, pwmReg());
         if (!isMtl()) xifbPhySave(io, fPhyKept);                     // display 14 has other PHYs
     }
@@ -952,10 +953,10 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if (fPanelOff) return true;
         if (!panelCapable()) { fPanelErr = 1; return false; }
         const uint64_t t0 = mach_absolute_time();
-        if (fPower & XIFB_PW_DC) dcSet(0);
+        const bool awake = !(fPower & XIFB_PW_DC) || dcSet(0);
         if (fPower & XIFB_PW_PSR) psrDisable();
         if (!fMux.foreign) panelRead();
-        lostSave();
+        fLostSeq = fLostPhy = 0; if (awake) lostSave();              // not from what DC5/DC6 may answer
         XifbPanel &s = fPnl;
         s.dpclka = rd(0x164280); s.dpll = s.dpclka & 3;
         for (unsigned i = 0; i < sizeof(kPnlRegs) / sizeof(kPnlRegs[0]); i++) fPnlRegv[i] = rd(kPnlRegs[i]);
@@ -1040,8 +1041,11 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         { const uint32_t off = msSince(fPanelOffAt); if (off < 500) IOSleep(500 - off); }
         if (fPower & XIFB_PW_DC) dcSet(0);                          // out of DC5/DC6 before touching the display
         LostIo lost = { this };
-        const bool cut = fLostPhy || xifbPowerCut(lost, fPhyKept, fSeqKept);   // never in a sleep that keeps the power
-        if (gRestore & 2) lostPhy(xifbPhyRestore(lost, fPhyKept));  // on display 13 dc13Up() has already done it
+        const bool cut = xifbPowerCut(lost, fSeqKept);              // never in a sleep that keeps the power, DC9 included
+        // Where the sleep went through DC9 dc9Up() has done it before the wells. Else they are on, as when i915 leaves DC5/DC6
+        // (gen9_disable_dc_states); before the PLL and the lanes either way
+        if (gRestore & 2) lostPhy(xifbPhyRestore(lost, fPhyKept, fSeqKept));
+        if (!cut && xifbPhyGone(lost, fPhyKept)) XIFBLOG("panel: the port's PHY lost its set-up in a sleep that kept the power: left alone");
         // AUX A and DDI A IO power wells requested by the driver (the WEX lesson: without AUX A power the sink is mute)
         wr(0x45444, rd(0x45444) | 2u); wr(0x45454, rd(0x45454) | 2u);
         waitReg(0x45444, 1u, 1u, 10); waitReg(0x45454, 1u, 1u, 10);
@@ -1131,7 +1135,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
     }
     void dc13Up() {
         Dc13Io io = { this };
-        xifbDc13Up(io, fDc13, gRestore & 2 ? &fPhyKept : nullptr); lostPhy(fDc13.phyLost); fDc9Err = fDc13.err; fDc9On = false; fDc13Pipe = true;
+        xifbDc13Up(io, fDc13, gRestore & 2 ? &fPhyKept : nullptr, &fSeqKept); lostPhy(fDc13.phyLost); fDc9Err = fDc13.err; fDc9On = false; fDc13Pipe = true;
         XIFBLOG("power: display core back from DC9 (display 13), wells %08x fuses %08x cdclk %08x/%08x dbuf %08x %08x %08x %08x, %u settings lost, err %x",
                 rd(0x45404), rd(XIFB_FUSE_STATUS), rd(0x46070), rd(0x46000), rd(0x45008), rd(0x44fe8), rd(0x44300), rd(0x44304), fDc13.lost, fDc9Err);
     }
@@ -1160,6 +1164,8 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if (isDisplay13()) { dc13Up(); return; }
         const XifbDc9 &d = fDc9;
         wr(0x45504, rd(0x45504) & ~8u);                                 // DC9 off
+        // i915 icl_display_core_init(): the combo PHYs, then PW_1. Only reads unless the power was cut
+        if (gRestore & 2) { LostIo io = { this }; lostPhy(xifbPhyRestore(io, fPhyKept, fSeqKept)); }
         wr(0x45400, rd(0x45400) | (d.w1 & kReq)); wr(0x45404, rd(0x45404) | (d.w2 & kReq));
         if (!waitReg(0x45404, d.w2 & (kReq >> 1), d.w2 & (kReq >> 1), 10)) fDc9Err |= 0x10;
         for (int t = 0; t < 100 && !(rd(XIFB_FUSE_STATUS) & (1u << 26)); t++) IODelay(10);   // PG1 distribution done
@@ -1590,8 +1596,13 @@ private:
     // give the PWM back only if it was lost. Nothing else is touched: this stage only learns what sleep takes away
     void sleepDown(unsigned long to) {
         fSleepDowns++; fSnapDownTo = to; fSlept0 = sleptNs(); snap(fSnapDown, "down", to);
-        // whatever the state: IOGraphics goes 2, 1, 0 on some machines, and only the first step comes here
-        if (!fPanelOff) { lostSave(); fBlCtlKept = pwmReg() ? rd(fBlCtl) : 0; fBlDutyKept = blNow(); }
+        // whatever the state: IOGraphics goes 2, 1, 0 on some machines, and only the first step comes here. Not while DC5/DC6 is
+        // allowed: powerSet() saved before allowing it, and panelDown() saves again once out of it
+        if (!fPanelOff) {
+            const bool awake = !(fPower & XIFB_PW_DC);
+            fLostSeq = fLostPhy = 0; if (awake) lostSave();
+            fBlCtlKept = awake && pwmReg() ? rd(fBlCtl) : 0; fBlDutyKept = blNow();
+        }
         if (fBlPeriod && to == 0) {
             fBlSaved[0] = rd(fBlCtl); fBlSaved[1] = rd(fBlCtl + 4); const bool off = fBlAux.kind && fPanelOff;
             const uint32_t was = off ? fPnl.blduty : blNow();

@@ -50,7 +50,7 @@ constexpr int Gpu::idx[6];
 static Gpu latitude() {                                             // what issue 9's report shows: wells fc0f, S0 and S1 on
     Gpu g; g.r[0x42000] = 1u << 27; g.r[0x45404] = 0xa80a; g.settle(); g.wells.clear();
     g.r[0x46070] = 0xc0000022; g.r[0x46000] = 0x00780164; g.r[0x45008] = g.r[0x44fe8] = 0xc040c000; g.r[0x44300] = g.r[0x44304] = 0x0040c000;
-    g.r[0x162100] = 0x80000000; g.r[0x162124] = 0x62ab67bb; g.r[0x162128] = 0x51914f96; g.r[0x162120] = 0x010d0280; g.r[0x162014] = 0x1204045b; g.r[0x44404] = 0xfffffffe; g.r[0x4440c] = 1; g.r[0x4438c] = 0x12345; g.r[0x45444] = 3; g.r[0x45454] = 3;
+    g.r[0xc7204] = 0x67; g.r[0xc7208] = 0x00010001; g.r[0xc720c] = 0x01f40001; g.r[0x162100] = 0x80000000; g.r[0x162124] = 0x62ab67bb; g.r[0x162128] = 0x51914f96; g.r[0x162120] = 0x010d0280; g.r[0x162014] = 0x1204045b; g.r[0x44404] = 0xfffffffe; g.r[0x4440c] = 1; g.r[0x4438c] = 0x12345; g.r[0x45444] = 3; g.r[0x45454] = 3;
     uint32_t n = 0x1000; for (uint32_t a : kXifbDc13Pipe) g.r[a] = a == 0x4a480 ? 1 : n++;
     for (uint32_t a : kXifbDc13Core) if (a != 0x4438c) g.r[a] = n++;
     return g;
@@ -87,11 +87,14 @@ int main() {
       xifbDc13Down(g, d, true); const uint32_t e = d.err; xifbDc13Up(g, d); xifbDc13Pipe(g, d);
       all &= ok("PW_1 held on by someone else: reported, still comes back", e == 8 && !g.bad && same(was, g)); }
     { Gpu g = latitude(); g.phyLoss = true; XifbDc13 d = {}; xifbDc13Down(g, d, true); xifbDc13Up(g, d); all &= ok("port A's PHY lost its setup, restore off: reported", d.err == 0x200 && !d.phyLost); }
-    { Gpu g = latitude(), was = g; g.phyLoss = true; XifbDc13 d = {}; XifbPhy p = {}; xifbPhySave(g, p); xifbDc13Down(g, d, true); xifbDc13Up(g, d, &p); xifbDc13Pipe(g, d);
-      all &= ok("  restore on: set up again before PW_1, no error", !d.err && d.phyLost && !g.bad && same(was, g)); }
-    { Gpu g = latitude(), was = g; XifbDc13 d = {}; XifbPhy p = {}; xifbPhySave(g, p); xifbDc13Down(g, d, true); xifbDc13Up(g, d, &p); xifbDc13Pipe(g, d);
+    { Gpu g = latitude(), was = g; g.phyLoss = true; XifbDc13 d = {}; XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, 0); xifbDc13Down(g, d, true);
+      g.r[0xc7204] = 7; g.r[0xc7208] = g.r[0xc720c] = 0; xifbDc13Up(g, d, &p, &s); xifbPpsRestore(g, s); xifbDc13Pipe(g, d);
+      all &= ok("  restore on, after a power cut: set up again before PW_1, no error", !d.err && d.phyLost && !g.bad && same(was, g)); }
+    { Gpu g = latitude(); g.phyLoss = true; XifbDc13 d = {}; XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, 0); xifbDc13Down(g, d, true);
+      const uint32_t v = g.r[0x162124]; xifbDc13Up(g, d, &p, &s); all &= ok("  restore on, DC9 took it with the power kept: left alone, reported", d.err == 0x200 && !d.phyLost && !g.bad && g.r[0x162124] == v && !(g.r[0x162100] >> 31)); }
+    { Gpu g = latitude(), was = g; XifbDc13 d = {}; XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, 0); xifbDc13Down(g, d, true); xifbDc13Up(g, d, &p, &s); xifbDc13Pipe(g, d);
       all &= ok("  restore on, nothing lost: nothing written to it", !d.err && !d.phyLost && !g.bad && same(was, g)); }
-    { Gpu g = latitude(); XifbDc13 d = {}; XifbPhy p = {}; xifbPhySave(g, p); xifbDc13Down(g, d, true); g.r[0x1628a0] ^= 1u << 29; const uint32_t v = g.r[0x1628a0]; xifbDc13Up(g, d, &p);
+    { Gpu g = latitude(); XifbDc13 d = {}; XifbPhy p = {}; XifbPwrSeq s = {}; xifbPhySave(g, p); xifbSeqSave(g, s, 0); xifbDc13Down(g, d, true); g.r[0x1628a0] ^= 1u << 29; g.r[0xc7208] = 0; const uint32_t v = g.r[0x1628a0]; xifbDc13Up(g, d, &p, &s);
       all &= ok("  restore on, COMP_INIT kept: another field that moved is left, no error", !d.err && !d.phyLost && !g.bad && g.r[0x1628a0] == v); }
     puts(all ? "all ok" : "FAILED"); return !all;
 }

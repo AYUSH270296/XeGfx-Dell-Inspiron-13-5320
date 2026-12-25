@@ -105,9 +105,12 @@ struct XifbAuxBl {
         asked = v;
         for (unsigned t = 0; t < 4 && !on; t++) {
             if (t) { again++; a.ms(10u << t); }
-            ok = hello(a, true);
+            const bool here = ok = hello(a, true);
             const uint8_t r[4] = { 0, 0, (uint8_t)max, (uint8_t)(max >> 8) }; ok &= a.wr(0x34a, r, 4);  // the range to use
             uint8_t c = 0; const bool had = a.rd(0x344, &c); was = c;
+            // a panel that answers nothing at all: every try waits for some thirty timeouts, with the caller's power lock held. A
+            // later level tries again as soon as it answers
+            if (!here && !had) { level = v; now = 0; got = 0; break; }
             ok &= nits(a, v); level = v; sets++;
             // bit 7 lets the video signal override these registers. i915 leaves it out only on a panel that does not claim to
             // support that (0x341 bit 6), and sets it on one that does; there it stays as the panel has it

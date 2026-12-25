@@ -4,9 +4,9 @@
 #include <cstdio>
 #include <cstring>
 struct Sink {
-    uint8_t r[0x800] = {}; bool shy = false, split = false, dead = false, lit = true; unsigned writes = 0, dark = 0, waited = 0;
+    uint8_t r[0x800] = {}; bool shy = false, split = false, dead = false, lit = true; unsigned writes = 0, dark = 0, waited = 0, asked = 0;
     bool intel() const { return r[0x300] == 0 && r[0x301] == 0xaa && r[0x302] == 1; }
-    bool rd(uint32_t a, uint8_t *v) { if (dead) return false; *v = shy && !intel() && a >= 0x340 && a < 0x35c ? 0 : r[a]; return true; }
+    bool rd(uint32_t a, uint8_t *v) { asked++; if (dead) return false; *v = shy && !intel() && a >= 0x340 && a < 0x35c ? 0 : r[a]; return true; }
     bool wr(uint32_t a, const uint8_t *b, int n) { writes++; if (!lit) dark++; if (dead || (split && n > 1)) return false; memcpy(r + a, b, n); return true; }
     void ms(unsigned n) { waited += n; }
     void off() { memset(r + 0x300, 0, 3); r[0x344] = 0; memset(r + 0x34a, 0, 14); r[0x720] = r[0x721] = r[0x722] = r[0x723] = 0; }
@@ -79,6 +79,9 @@ int main() {
     { Tcon s; XifbAuxBl b = ready(s, e); s.drop = 2; ok(b.on(s, 200) && b.again == 2 && !b.lost && s.lit(), "two writes said yes to and forgotten"); }
     { Tcon s; XifbAuxBl b = ready(s, e); s.drop = 1000; const unsigned t0 = s.t; ok(!b.on(s, 200) && b.again == 3 && b.lost == 1 && s.w344 == 4 && s.t - t0 < 250, "never takes it: four tries, then given up");
       for (int i = 0; i < 50; i++) b.set(s, 100 + i); ok(b.late == 3 && s.w344 == 16, "and three times more at later levels, not for ever"); s.drop = 0; ok(b.on(s, 90) && s.lit(), "the next wake starts afresh"); }
+    { Sink s; s.r[0x340] = 1; s.r[0x341] = 0x10; s.r[0x342] = 1; XifbAuxBl b; b.probe(s, e, 256); s.off(); s.dead = true; s.asked = s.writes = s.waited = 0;
+      ok(!b.on(s, 200) && b.lost == 1 && !b.again && b.level == 200, "a mute panel: one try"); ok(s.asked + s.writes <= 30 && s.waited <= 230, "no more than 30 messages and 230 ms of waiting");
+      s.dead = false; ok(b.set(s, 210) && b.late == 1 && (s.r[0x344] & 0x10) && s.nits() == 210, "the first level it answers to lights it"); }
     { Tcon s; s.less = 1; XifbAuxBl b = ready(s, e); bool all = true; for (unsigned v = 10; v <= 400; v++) { s.off(); all &= b.on(s, v); } ok(all && !b.again, "it answers one nit less: not taken for a failure"); }
     { Tcon s; XifbAuxBl b = ready(s, e); ok(b.on(s, 0) && s.nits() == b.min && b.min == 10, "turned on at 0: at the lowest level, as i915"); ok(b.set(s, 0) && !s.nits() && !b.late, "0 itself still puts it out"); }
     { Tcon s; XifbAuxBl b = ready(s, e); b.on(s, 200); ok(s.r[0x344] == 0x90, "a panel that claims SDP colorimetry (this one: 57): bit 7 stays as it comes"); s.r[0x344] = 0x10; b.on(s, 200); ok(s.r[0x344] == 0x10, "either way");

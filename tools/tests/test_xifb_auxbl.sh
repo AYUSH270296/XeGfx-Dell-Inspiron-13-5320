@@ -20,6 +20,7 @@ plant no-check 's/on = took\(a, v\);/on = true;/' & P+=($!)
 plant never-late 's/ && spare && a\.rd/ \&\& false \&\& a.rd/' & P+=($!)
 plant for-ever 's/spare--; late\+\+;/late++;/' & P+=($!)
 plant bit7-always-out 's/noSdp \|\| !\(caps\[1\] & 0x40\)/true/' & P+=($!)
+plant mute-four-times 's/^( *)if \(!here && !had\).*$/\1(void)here;/' & P+=($!)
 plant lit-at-zero 's/v < min \? min : v > max/v > max/' & P+=($!)
 for p in "${P[@]}"; do wait "$p" || R=1; done
 [ $R = 0 ] && echo "all ok" || echo FAILED; exit $R

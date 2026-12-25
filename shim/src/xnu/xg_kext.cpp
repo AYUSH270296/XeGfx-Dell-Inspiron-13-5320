@@ -453,7 +453,7 @@ xg_gt_check(void)
  * on the nub, which adds the accelerator in its own match category and leaves every existing client alone.
  */
 static bool xg_power_start(IOPCIDevice *gpu);
-static int gPmOn = -1;	/* xegfxpm=1 or 2, or debug.xegfx_pm; -1 until the boot-arg has been read */
+static int gPmOn = -1;	/* xegfxpm=0, 1 (default) or 2, or debug.xegfx_pm; -1 until the boot-arg has been read */
 static int
 xg_accel_claim(void)
 {
@@ -465,8 +465,9 @@ xg_accel_claim(void)
 	gClaimed = true;	/* before matching runs again: XeGfxBoot then knows the stages are done */
 	gpu->registerService();
 	if (gPmOn < 0) {
-		int on = 0;
-		gPmOn = PE_parse_boot_argn("xegfxpm", &on, sizeof(on)) && (on == 1 || on == 2) ? on : 0;
+		int on = 1;
+		PE_parse_boot_argn("xegfxpm", &on, sizeof(on));
+		gPmOn = on == 1 || on == 2 ? on : 0;
 	}
 	if (gPmOn > 0 && !xg_power_start(gpu))
 		IOLog("XeGfx: sleep: could not join the power tree\n");
@@ -476,7 +477,7 @@ xg_accel_claim(void)
 
 /*
  * The GPU's place in macOS's power tree, below its PCI device: told to go down before the device does and to come up
- * after it, in a full wake and in a dark one alike. Off unless xegfxpm=1 (or debug.xegfx_pm=1 while awake); 2 also asks
+ * after it, in a full wake and in a dark one alike. On unless xegfxpm=0 (or debug.xegfx_pm=0 while awake); 2 also asks
  * for the PCI function in D3 when the display went down as well (xg_d3.h).
  */
 class XeGfxPower : public IOService {
@@ -1350,7 +1351,7 @@ xegfx_pm_info_sysctl(struct sysctl_oid *, void *, int, struct sysctl_req *req)
 	return SYSCTL_OUT(req, b, strlen(b) + 1);
 }
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_pm, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0, xegfx_pm_sysctl, "I",
-    "1: the GPU is taken down before a sleep and brought up after it; 2: its PCI function also goes to D3 (default 0; boot-arg xegfxpm)");
+    "1: the GPU is taken down before a sleep and brought up after it; 2: its PCI function also goes to D3; 0: neither (default 1; boot-arg xegfxpm)");
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_pm_test, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0, xegfx_pm_test_sysctl, "I",
     "test while awake: the GPU down and up, 1 with its state kept, 2 with a reset in between");
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_pm_info, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED, nullptr, 0, xegfx_pm_info_sysctl, "A",

@@ -57,6 +57,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   **Not tried on a machine with S3 yet.** Tested only against a model of the registers (`tools/tests/test_xifb_lost.sh`, with fourteen mistakes planted, all noticed); the register addresses were checked by reading them on the G15.
   That the missing period is what kept the screen black is our reading of the log, not proven. `debug.xefb_sleep_info` counts what was given back and now lists the PHY too.
   On by default; `debug.xefb_restore` (boot-arg `xeintelfbrestore`) picks the parts: 1 power sequencer and PWM, 2 PHY, 4 cursor, 0 for none.
+- **Display 12: the pipe's memory bus credits and line time can be given back after a sleep**, off by default (`debug.xefb_restore=15`, or `xeintelfbrestore=15`).
+  On the G15 a sleep that goes through DC9 leaves the pipe with half its credits (`0x7003c`) and no line time (`0x45270`). i915 sets both at every start of the pipe, and so did this driver on display 13 only. No symptom is known.
+  Tested only against a model of the registers. Turn it on before the first sleep after a start: what is given back is what the pipe had on the way down.
 - **Brightness over AUX (`xeintelfbaux=1`): after a sleep the panel is told its level in Linux's order, and asked whether it took it** ([#13](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/13)).
   On the VivoBook of that issue one of four sleeps woke to a black screen, with the link trained and macOS alive. We think the panel did not keep its brightness settings; **that is not proven, and this was not tried on such a panel yet.**
   Now the driver waits after telling the panel who drives it (the time in the firmware's table, 30 ms or more), writes the level before turning AUX brightness on, never turns on below the lowest level, then reads both back and tells the panel again,

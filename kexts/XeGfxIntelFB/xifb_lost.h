@@ -113,4 +113,24 @@ template <class H> static uint32_t xifbScalerRestore(H &h, const XifbScaler &p) 
     if (lost) for (unsigned i = 0; i < XIFB_LOST_N(kXifbScaler); i++) h.wr(kXifbScaler[i], p.v[i]);
     return lost;
 }
+
+// Two more of display 12's pipe that DC9 takes with power well 1, and i915 sets at every start of the pipe: its credits on the memory
+// bus (MBUS_DBOX_CTL, intel_mbus_dbox_update(), before the planes) and the time of a line (WM_LINETIME, hsw_set_linetime_wm(), before
+// the transcoder). A Raptor Lake-S came back with half the credits (b1038c02 to b1034602) and no line time (3b to 0). Display 13 has
+// both in xifb_dc13.h. A value that was zero or all ones is not one to give back.
+static constexpr uint32_t kXifbPipe12[] = { 0x7003c, 0x45270 };
+struct XifbPipe12 { uint32_t v[XIFB_LOST_N(kXifbPipe12)]; };
+template <class H> static void xifbPipe12Save(H &h, XifbPipe12 &p) {
+    for (unsigned i = 0; i < XIFB_LOST_N(kXifbPipe12); i++) { p.v[i] = h.rd(kXifbPipe12[i]); if (p.v[i] == ~0u) p.v[i] = 0; }
+}
+// bit i: register i was not as saved
+template <class H> static uint32_t xifbPipe12Restore(H &h, const XifbPipe12 &p) {
+    uint32_t lost = 0;
+    for (unsigned i = 0; i < XIFB_LOST_N(kXifbPipe12); i++) {
+        const uint32_t now = h.rd(kXifbPipe12[i]);
+        if (!p.v[i] || now == p.v[i] || now == ~0u) continue;
+        h.wr(kXifbPipe12[i], p.v[i]); lost |= 1u << i;
+    }
+    return lost;
+}
 #endif

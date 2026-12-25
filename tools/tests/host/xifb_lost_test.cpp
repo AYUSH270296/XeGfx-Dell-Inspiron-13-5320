@@ -107,6 +107,13 @@ int main() {
       g.log.clear(); g.r[0x68174] = 0; ok(xifbScalerRestore(g, p) == 0x10 && g.r == was && g.log.back().first == 0x68174, "  only the size lost: back too");
       g.log.clear(); g.r[0x68180] = ~0u; ok(!xifbScalerRestore(g, p) && g.log.empty(), "  a device that does not answer: no write");
       XifbScaler q = p; xifbScalerSave(g, q); g.r[0x68180] = 0; g.log.clear(); ok(!q.v[0] && !xifbScalerRestore(g, q) && g.log.empty(), "  nor is that saved"); }
+    { Regs g = machine(); g.r[0x7003c] = 0xb1038c02; g.r[0x45270] = 0x3b; const auto was = g.r; XifbPipe12 p = {}; xifbPipe12Save(g, p);
+      ok(g.log.empty() && !xifbPipe12Restore(g, p) && g.log.empty(), "bus credits and line time kept by the sleep: not one write");
+      g.r[0x7003c] = 0xb1034602; g.r[0x45270] = 0; ok(xifbPipe12Restore(g, p) == 3 && g.r == was && g.log.size() == 2, "  lost in DC9, as seen on 25/12: both back");
+      g.log.clear(); g.r[0x45270] = 0; ok(xifbPipe12Restore(g, p) == 2 && g.r == was && g.log.size() == 1, "  only the line time lost: only that written");
+      g.log.clear(); g.r[0x7003c] = ~0u; g.r[0x45270] = ~0u; ok(!xifbPipe12Restore(g, p) && g.log.empty(), "  a device that does not answer: no write");
+      XifbPipe12 q = p; xifbPipe12Save(g, q); g.r[0x7003c] = 0xb1034602; g.r[0x45270] = 0; g.log.clear(); ok(!xifbPipe12Restore(g, q) && g.log.empty(), "  nor is that saved");
+      g.r[0x45270] = 0; q = {}; xifbPipe12Save(g, q); g.r[0x45270] = 5; g.log.clear(); ok(!xifbPipe12Restore(g, q) && g.log.empty(), "  a zero before the sleep is not given back"); }
     { Regs g = machine(); XifbScaler p = {}; g.r[0x68174] = 0x07800438; xifbScalerSave(g, p); g.r[0x68174] = 0; ok(!xifbScalerRestore(g, p) && g.log.empty(), "scaler off, the panel's own size: left alone"); }
     puts(bad ? "xifb_lost: FAILED" : "xifb_lost: ok"); return bad != 0;
 }

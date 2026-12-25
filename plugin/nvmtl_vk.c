@@ -9210,9 +9210,24 @@ void nvmtl_vk_pt_note(nvk_cmdbuf *c, uint32_t fs)
     if (!c || !c->pt_open || !c->pt_pool || c->pt_n >= 128 || !fs) return;
     for (unsigned k = 0; k < 4; k++) { if (c->pt_fs[c->pt_n][k] == fs) return; if (!c->pt_fs[c->pt_n][k]) { c->pt_fs[c->pt_n][k] = fs; return; } }
 }
+// A release plugin has no request file. 131072 in xe-live's second number, which only root can write, times WindowServer's passes
+// there, shaded pixels too; for two minutes at most each time it is turned on, so that a forgotten bit cannot fill the disk.
+// NVMTL_PASSTIME=1 is the same for one process.
+static int nvmtl_pt_live(uint64_t now)
+{
+    extern unsigned nvmtl_xe_live2_raw(void);   // NVMTLObjects.m
+    static int ws = -1, env; static uint64_t since;
+    if (ws < 0) { const char *e = getenv("NVMTL_PASSTIME"), *pn = getprogname(); env = e && *e == '1'; ws = pn && !strcmp(pn, "WindowServer"); }
+    if (!env && (!ws || !(nvmtl_xe_live2_raw() & 131072u))) { since = 0; return 0; }
+    if (!since) since = now;
+    return now - since < 120000000000ull;
+}
 int nvmtl_pt_armed(void)
 {
-    static uint64_t next; uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+    static uint64_t next, look; static int live; uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+    if (now >= look) { look = now + 100000000ull;
+        if (nvmtl_pt_live(now)) { live = 1; g_pt_pix = 1; g_pt_left = 20000; }
+        else if (live) { live = 0; g_pt_left = 0; } }
     if (g_pt_left <= 0 && now >= next) { next = now + 250000000ull;
         if (access(NVMTL_DEVTMP("/tmp/nvmtl-passtime-request"), F_OK) == 0) {
             // the request may say "<passes> pixels pid <n>": how many passes to time before looking again, to count shaded pixels too, and the one process it is for

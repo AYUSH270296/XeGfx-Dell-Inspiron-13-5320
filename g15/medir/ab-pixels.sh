@@ -11,20 +11,18 @@ MI=$(c min); MA=$(c max); RF=$(sysctl -n debug.xeaccel_boost); [ -n "$MI" ] && [
 { [ "$F" -ge "$MI" ] && [ "$F" -le "$MA" ]; } || { echo "o relogio vai de $MI a $MA MHz"; exit 1; }
 volta() { sysctl -w debug.xegfx_freq_min="$MI" debug.xegfx_freq_max="$MA" debug.xeaccel_boost="$RF" >/dev/null
   echo "relogio de volta em $(c min)-$(c max) MHz, reforco $(sysctl -n debug.xeaccel_boost)"; }
-trap 'rm -f /tmp/nvmtl-passtime-request; volta' EXIT; trap 'exit 1' INT TERM
+source "$R/g15/medir/passtime.sh"; trap 'pt_desliga; volta' EXIT; trap 'exit 1' INT TERM
 O=$R/out/ab-pixels-$(date +%H%M%S).txt; pmset -g batt | head -1
 sysctl -w debug.xeaccel_boost=0 debug.xegfx_freq_min="$F" >/dev/null && sysctl -w debug.xegfx_freq_max="$F" >/dev/null || exit 1
 sleep 0.5; echo "relogio fixo: $(c min)-$(c max) MHz"
 S=0; : > "$O"; for hz in 120 60; do printf '\n######## %s Hz ########\n' "$hz" | tee -a "$O"
   launchctl asuser "$(id -u "$SUDO_USER")" sudo -u "$SUDO_USER" env TAXA="$hz" "$R/out/pixels" "$V" 2>/dev/null | tee -a "$O"; s=${PIPESTATUS[0]}; [ "$s" = 0 ] || { S=$s; break; }; sleep 1; done
-# 3a parte: quanto cada passada do WindowServer custa em cada tamanho (o cronometro do plugin, pedido em /tmp, so para o WindowServer)
-gpu() { local WS REQ=/tmp/nvmtl-passtime-request T LOG P; WS=$(pgrep -x WindowServer | head -1); T=$(mktemp -d /tmp/ab-pixels.XXXXXX); chmod 755 "$T"; echo parado > "$T/fase"; chmod 666 "$T/fase"
-  achar() { ls "/tmp/nvmtl-passtime-$WS.log" 2>/dev/null || find /private/var/folders -name "nvmtl-passtime-$WS.log" 2>/dev/null | head -1; }
-  pedir() { echo "2000 pixels pid $WS" > "$T/pedido"; chmod 666 "$T/pedido"; mv -f "$T/pedido" "$REQ"; }
-  pedir; sleep 1.5; LOG=$(achar); [ -n "$LOG" ] || { rm -f "$REQ"; echo "sem o log de passadas do WindowServer"; return 1; }
+# 3a parte: quanto cada passada do WindowServer custa em cada tamanho (o cronometro do plugin, ligado no xe-live, so para o WindowServer)
+gpu() { local T LOG P; T=$(mktemp -d /tmp/ab-pixels.XXXXXX); chmod 755 "$T"; echo parado > "$T/fase"; chmod 666 "$T/fase"
+  pt_liga || return 1; sleep 1.5; LOG=$(pt_log); [ -n "$LOG" ] || { pt_desliga; echo "sem o log de passadas do WindowServer"; return 1; }
   launchctl asuser "$(id -u "$SUDO_USER")" sudo -u "$SUDO_USER" env TAXA=120 IDA=1 FASE="$T/fase" "$R/out/pixels" "$V" >/dev/null 2>&1 & P=$!
-  : > "$T/marcas"; while kill -0 $P 2>/dev/null; do [ -e "$REQ" ] || pedir
+  : > "$T/marcas"; while kill -0 $P 2>/dev/null; do
     echo "$(perl -MTime::HiRes=time -e 'printf "%.3f", time') $(wc -l < "$LOG") $(cat "$T/fase" 2>/dev/null || echo parado)" >> "$T/marcas"; sleep 0.01; done
-  rm -f "$REQ"; wait $P; local s=$?; sleep 0.5; python3 -I "$R/g15/medir/pixels-gpu.py" "$T/marcas" "$LOG" "${O%.txt}-passadas.txt" | tee -a "$O"; chown "$SUDO_USER" "${O%.txt}-passadas.txt"; return $s; }
+  pt_desliga; wait $P; local s=$?; sleep 0.5; python3 -I "$R/g15/medir/pixels-gpu.py" "$T/marcas" "$LOG" "${O%.txt}-passadas.txt" | tee -a "$O"; chown "$SUDO_USER" "${O%.txt}-passadas.txt"; return $s; }
 if [ "$S" = 0 ]; then printf '\n######## GPU ########\n' | tee -a "$O"; gpu || S=$?; fi
 chown "$SUDO_USER" "$O"; [ "$S" = 0 ] && echo "PRONTO, gravado em $O" || echo "PAROU (saida $S), o que deu esta em $O"

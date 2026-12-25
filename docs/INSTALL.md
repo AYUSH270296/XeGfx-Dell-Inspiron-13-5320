@@ -88,7 +88,7 @@ Do not run `spindump` or `stackshot` with the driver loaded: they panicked anoth
 | `xegfxagdc_fbcapex=0` | colour profile, Night Shift and gamma back on the GPU. By default the display engine applies them on Tiger, Rocket, Alder and Raptor Lake; try this if colours look wrong |
 | `-xeintelfbnopipetiming` | no panel timing read from the display hardware when the EDID has none that fits |
 | `-xeintelfbnobl` | no brightness control |
-| `xeintelfbaux=1` | brightness for a panel that takes its level over the display cable (AUX) instead of a PWM signal, most OLED ones. Only looked for when the firmware left no PWM running; off by default, not confirmed yet |
+| `xeintelfbaux=1` | brightness for a panel that takes its level over the display cable (AUX) instead of a PWM signal, most OLED ones. Only looked for when the firmware left no PWM running; off by default, seen working on one laptop. 3 turns the panel on as 0.3.0 did, 5 keeps bit 7 of DPCD 0x344 out; also `debug.xefb_aux`, and `debug.xefb_aux_info` tells how it went |
 | `xeintelfbblmin=<0-64>` | lowest brightness, in 1/255 (13 unless the firmware's table gives another) |
 | `xeintelfbrestore=<0-7>` | what is given back to the display after a sleep that cut its power (S3), and only where it was lost: 1 panel power delays and backlight period, 2 the port's PHY, 4 the cursor; 7 by default. Also `debug.xefb_restore` |
 | `-xeintelfboff` | the panel stays on Apple's basic framebuffer |

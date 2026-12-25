@@ -657,10 +657,13 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
     XifbAuxBl fBlAux;                                // the panel takes its level over the AUX channel; the PWM is then not touched
     struct BlAux { bool rd(uint32_t a, uint8_t *v) { return xifbDpcd(a, v, false); } bool wr(uint32_t a, const uint8_t *b, int n) { return xifbDpcdPut(a, b, n); } void ms(unsigned n) { IOSleep(n); } };
     uint32_t blNow() { return fBlAux.kind ? fBlAux.level : rd(fBlCtl + 8); }
+    void auxFlags(uint32_t v) { fBlAux.old = v & 2; fBlAux.noSdp = v & 4; }
     // with fPowerLock held, the panel powered and the DC states off
     bool blAuxOn(uint32_t duty) {
-        BlAux a; const bool ok = fBlAux.on(a, duty);
-        if (!ok) XIFBLOG("backlight: the panel did not take its settings over AUX (level %u, %u failed)", duty, fBlAux.errs);
+        BlAux a; const uint32_t n = fBlAux.again; const bool ok = fBlAux.on(a, duty);
+        if (!ok || fBlAux.again != n)
+            XIFBLOG("backlight: the panel %s over AUX (level %u, says %u, 344 %02x to %02x, %u more tries, hello %u ms, %u failed)",
+                    ok ? "took its settings late" : "did not take its settings", duty, fBlAux.got, fBlAux.was, fBlAux.now, fBlAux.again - n, fBlAux.helloMs, fBlAux.errs);
         return ok;
     }
     void blSet(uint32_t duty) {
@@ -671,7 +674,9 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if (fPanelOff || fBlDark) { if (duty) fBlSaved[2] = duty; }
         else {
             if (fPower & XIFB_PW_DC) dcSet(0);
+            const uint32_t late = fBlAux.late;
             BlAux a; if (!fBlAux.set(a, duty) && fBlAux.errs <= 8) XIFBLOG("backlight: level %u refused over AUX (%u of %u)", duty, fBlAux.errs, fBlAux.sets);
+            if (fBlAux.late != late) XIFBLOG("backlight: the panel had stopped listening to AUX, turned on again (level %u, says %u, 344 %02x to %02x)", duty, fBlAux.got, fBlAux.was, fBlAux.now);
             if (fPower & XIFB_PW_DC) dcSet(fPower & XIFB_PW_DC6 ? 2 : 1);
         }
         if (fPowerLock) IOLockUnlock(fPowerLock);
@@ -1537,6 +1542,8 @@ public:
     static int powerCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
     static int powerInfoCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
     static int regCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
+    static int auxCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
+    static int auxInfoCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
     static int panelTestCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
     static int gMuxBackS;
     static int muxCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req);
@@ -2133,7 +2140,8 @@ private:
         map->release(); return true;
     }
     // the VBT in the firmware's OpRegion: at its raw VBT address when it gives one, else in mailbox 4 (intel_opregion_setup)
-    int vbtMinBrightness(IOPCIDevice *pci) {
+    // auxWait: xifbVbtAuxWait() of the same table
+    int vbtMinBrightness(IOPCIDevice *pci, uint32_t *auxWait = nullptr) {
         const uint32_t asls = pci ? pci->configRead32(0xfc) : 0;
         if (!asls || asls == ~0u || (asls & 0xfff)) return -1;
         const uint32_t rs = 8192; int min = -1;
@@ -2143,8 +2151,8 @@ private:
             uint64_t pa = (uint64_t)xifbLe(r + 0x3be, 4) << 32 | xifbLe(r + 0x3ba, 4);
             if (major >= 2 && (xifbLe(r + 0x58, 4) & 4) && pa && n >= 64 && n <= (1u << 20)) {
                 if (major > 2 || minor >= 1) pa += asls;             // 2.0 gives a physical address, later ones an offset
-                if (uint8_t *v = (uint8_t *)IOMalloc(n)) { if (physCopy(pa, v, n)) min = xifbVbtMinBrightness(v, n); IOFree(v, n); }
-            }
+                if (uint8_t *v = (uint8_t *)IOMalloc(n)) { if (physCopy(pa, v, n)) { min = xifbVbtMinBrightness(v, n); if (auxWait) *auxWait = xifbVbtAuxWait(v, n); } IOFree(v, n); }
+            } else if (auxWait) *auxWait = xifbVbtAuxWait(r + 0x400, 0x1800);
             if (min < 0) min = xifbVbtMinBrightness(r + 0x400, 0x1800);
         }
         IOFree(r, rs);
@@ -2171,8 +2179,10 @@ private:
         }
         // an OLED panel, most likely. Off unless xeintelfbaux=1: only seen working on one laptop, not on ours
         int aux = 0; PE_parse_boot_argn("xeintelfbaux", &aux, sizeof aux);
-        BlAux a;
-        if (aux == 1 && fEdidLen && fBlAux.probe(a, fEdid, fEdidLen)) {
+        // with it, +2: turned on as 0.3.0 did, without the wait and the check; +4: 0x344 bit 7 always out
+        BlAux a; const bool want = aux > 0 && (aux & 1);
+        if (want) { uint32_t w = 30; vbtMinBrightness(pci, &w); fBlAux.wait = w < 30 ? 30 : w > 500 ? 500 : w; auxFlags((uint32_t)aux); }
+        if (want && fEdidLen && fBlAux.probe(a, fEdid, fEdidLen)) {
             uint32_t min = 0;
             if (PE_parse_boot_argn("xeintelfbblmin", &min, sizeof min) && min <= 64) fBlAux.min = min * fBlAux.max / 255;
             fBlPeriod = fBlAux.max; fBlMin = fBlAux.min;
@@ -2183,7 +2193,7 @@ private:
             return;
         }
         note("XeFBBrightness", "off: no PWM left running by the firmware (%08x, %08x)%s", rd(XIFB_BL_CTL), rd(XIFB_BL_CTL + XIFB_BL_STEP),
-             aux == 1 ? ", nor a level over AUX" : "; for an OLED panel try xeintelfbaux=1");
+             want ? ", nor a level over AUX" : "; for an OLED panel try xeintelfbaux=1");
     }
 public:
     IODeviceMemory *getApertureRange(IOPixelAperture ap) override {
@@ -2829,6 +2839,30 @@ int XeGfxIntelFramebuffer::sleepInfoCtl(struct sysctl_oid *oidp, void *arg1, int
 }
 SYSCTL_PROC(_debug, OID_AUTO, xefb_sleep_info, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED, nullptr, 0,
             XeGfxIntelFramebuffer::sleepInfoCtl, "A", "sleep diagnostic (-xefbsleep): display registers on the way down and up");
+int XeGfxIntelFramebuffer::auxCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req)
+{
+    int v = gFb ? (gFb->fBlAux.kind ? 1 : 0) | (gFb->fBlAux.old ? 2 : 0) | (gFb->fBlAux.noSdp ? 4 : 0) : 0, e = sysctl_handle_int(oidp, &v, 0, req);
+    if (e || !req->newptr) return e;
+    if (!gFb || !gFb->fBlAux.kind) return ENOTSUP;
+    if (v < 0 || v > 7 || !(v & 1)) return EINVAL;
+    if (gFb->fPowerLock) IOLockLock(gFb->fPowerLock);
+    gFb->auxFlags((uint32_t)v);
+    if (gFb->fPowerLock) IOLockUnlock(gFb->fPowerLock);
+    return 0;
+}
+SYSCTL_PROC(_debug, OID_AUTO, xefb_aux, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0, XeGfxIntelFramebuffer::auxCtl, "I",
+            "brightness over AUX (boot-arg xeintelfbaux), from the next time the panel is turned on: 1 in use, +2 as 0.3.0 did it, +4 the panel never lets the video signal override it");
+int XeGfxIntelFramebuffer::auxInfoCtl(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req)
+{
+    char b[320]; const XifbAuxBl z = {}, &x = gFb ? gFb->fBlAux : z;
+    if (!x.kind) snprintf(b, sizeof b, "not in use");
+    else snprintf(b, sizeof b, "%s%s | turned on %u, told again %u, found off later %u, given up %u | last: asked %u, says %u, 344 %02x to %02x, hello %u ms (wait %u) | level %u, %u sent, %u failed",
+                  x.kind == XifbAuxBl::NITS ? "Intel nits" : "VESA level", x.old ? ", 0.3.0's way" : "", x.ons, x.again, x.late, x.lost, x.asked, x.got, x.was, x.now, x.helloMs,
+                  x.wait, x.level, x.sets, x.errs);
+    return SYSCTL_OUT(req, b, strlen(b) + 1);
+}
+SYSCTL_PROC(_debug, OID_AUTO, xefb_aux_info, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_ANYBODY | CTLFLAG_LOCKED, nullptr, 0,
+            XeGfxIntelFramebuffer::auxInfoCtl, "A", "brightness over AUX: how often the panel had to be told again after a wake");
 // the first framebuffer to start with registers gets the controls; the kext stays loaded once one has started
 void XeGfxIntelFramebuffer::powerStart()
 {
@@ -2845,6 +2879,7 @@ void XeGfxIntelFramebuffer::powerStart()
     if (PE_parse_boot_argn("xeintelfbpipemisc", &misc, sizeof misc) && misc == 1 && miscCapable())
         if (IOLock *l = flipLock()) { IOLockLock(l); gPipeMisc = 1; miscWrite(); IOLockUnlock(l); }
     sysctl_register_oid(&sysctl__debug_xefb_down_wait_ms);
+    sysctl_register_oid(&sysctl__debug_xefb_aux); sysctl_register_oid(&sysctl__debug_xefb_aux_info);
     PE_parse_boot_argn("xeintelfbrestore", &gRestore, sizeof gRestore); sysctl_register_oid(&sysctl__debug_xefb_restore);
     sysctl_register_oid(&sysctl__debug_xefb_colour_sets); sysctl_register_oid(&sysctl__debug_xefb_colour_flags); sysctl_register_oid(&sysctl__debug_xefb_colour_us);
     uint32_t v = 0;

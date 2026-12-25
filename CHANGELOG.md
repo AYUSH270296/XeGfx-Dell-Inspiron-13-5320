@@ -7,7 +7,8 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **The GPU is now taken down before a sleep and brought up after it by default** (it needed `xegfxpm=1` in 0.3.0; `xegfxpm=0` turns it off).
   This is what keeps the GPU from being lost when macOS wakes by itself during a sleep (issue 6). On the G15, a night of 7.4 hours on battery in Deep Idle: down and up nine times, most of them
   maintenance wakes followed by another sleep, no GPU lost, no failed submission, and the same battery use as a night without it (about 1 W). On the ASUS ROG of issue 6 (`46a6`): three sleeps on AC, no GPU lost;
-  its last one ended in a full wake by a timer, not in the short maintenance wake that used to lose the GPU. Those runs turned it on with the sysctl; the default was not run yet. **Still not tried with S3 or hibernation.**
+  its last one ended in a full wake by a timer, not in the short maintenance wake that used to lose the GPU. Those runs turned it on with the sysctl. From the start of the boot, with `xegfxpm=1` on 0.3.0, it ran on the same ROG (sleeps of 16 and 53 minutes) and on a Honor MagicBook V14 (`46a6`, two short sleeps), no GPU lost (issue 17); the new default itself was not run yet.
+  With S3, on an XPS 13 9320 (`a7a0`, issue 15), the GPU came back but the screen stayed black. Not tried with hibernation.
 - **With the HiDPI modes on (`xeintelfbhidpi=1`), System Settings should list the panel's own size twice**: the shrunk 4K desktop and the plain 1x mode, as "low resolution". It showed one line for both,
   always the 4K one. Checked only against the system's own list code with the new flag, not on a machine yet. `xeintelfbhidpi=3` keeps the old list.
 

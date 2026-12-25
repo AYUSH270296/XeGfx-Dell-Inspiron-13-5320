@@ -2,6 +2,15 @@
 
 Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the test laptop (Legion 5 15IAX10, Arrow Lake iGPU `8086:7D67`); "built" means it compiled and has not been run. Prereleases with a binary: v0.0.27, v0.0.35, v0.0.36, v0.0.38, v0.0.45, v0.0.46 and v0.0.47.
 
+## rodgod-rr, next version (not released)
+
+- **The GPU is now taken down before a sleep and brought up after it by default** (it needed `xegfxpm=1` in 0.3.0; `xegfxpm=0` turns it off).
+  This is what keeps the GPU from being lost when macOS wakes by itself during a sleep (issue 6). On the G15, a night of 7.4 hours on battery in Deep Idle: down and up nine times, most of them
+  maintenance wakes followed by another sleep, no GPU lost, no failed submission, and the same battery use as a night without it (about 1 W). On the ASUS ROG of issue 6 (`46a6`): three sleeps on AC, no GPU lost;
+  its last one ended in a full wake by a timer, not in the short maintenance wake that used to lose the GPU. Those runs turned it on with the sysctl; the default was not run yet. **Still not tried with S3 or hibernation.**
+- **With the HiDPI modes on (`xeintelfbhidpi=1`), System Settings should list the panel's own size twice**: the shrunk 4K desktop and the plain 1x mode, as "low resolution". It showed one line for both,
+  always the 4K one. Checked only against the system's own list code with the new flag, not on a machine yet. `xeintelfbhidpi=3` keeps the old list.
+
 ## rodgod-rr 0.3.0 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)
 
 **After updating:** the shaders are compiled again, so the first start and the first use of each app can be slow. This is normal.

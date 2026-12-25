@@ -16,6 +16,8 @@ for f, v in F.items():
     print("   " + v["r"][:260])
     print("   por quadro: %.2f Mpx pintados, %.2f Mpx copiados, %.2f ms em passadas, %.2f ms entre elas" %
           (sum(x["px"] for x in p) / q / 1e6, sum(x["kpx"] for x in p) / q / 1e3, sum(x["us"] for x in p) / q / 1e3, sum(x["gap"] for x in p) / q / 1e3))
+    g = [x for x in p if x["fs"][:1] == ["76617ad6"]]                  # GPUPass do CoreDisplay, sem cor nem escala: copia pura
+    print("   copia final para a tela (GPUPass): %.2f por quadro, %.2f ms por quadro" % (len(g) / q, sum(x["us"] for x in g) / q / 1e3))
     k = C.defaultdict(lambda: [0, 0, 0.0, 0])
     for x in p:
         m = k["%dx%d" % (x["w"], x["h"]), "carrega" if x["load"] else "limpa", "linear" if x["lin"] else "blocos", " ".join(x["fs"][:4])]

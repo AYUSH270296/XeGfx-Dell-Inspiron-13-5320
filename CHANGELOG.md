@@ -11,8 +11,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   With S3, on an XPS 13 9320 (`a7a0`, issue 15), the GPU came back but the screen stayed black: see the next entry. Not tried with hibernation.
 - **What S3 takes from the built-in panel is given back** ([#15](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/15)). S3 cuts the display's power, and the log of that XPS shows what the driver did not write back: the period of the
   backlight's PWM (zero, so no light), the delays of the panel's power sequencer, the set-up of the port's PHY and the cursor's control register. They are now saved on the way down, whatever power state macOS asks for first,
-  and written on the way up in i915's order, each one only if it differs. A sleep that keeps the display's power gets no write at all.
-  **Not tried on a machine with S3 yet.** Tested only against a model of the registers (`tools/tests/test_xifb_lost.sh`, with eight mistakes planted, all noticed); the register addresses were checked by reading them on the G15.
+  and written on the way up in i915's order, each one only if it differs. The PHY and the cursor are touched only if the display really lost its power, so Deep Idle gets no new write: in five Deep Idle sleeps
+  in the G15's log the registers that decide this never changed, and the model checks that nothing is written then.
+  **Not tried on a machine with S3 yet.** Tested only against a model of the registers (`tools/tests/test_xifb_lost.sh`, with ten mistakes planted, all noticed); the register addresses were checked by reading them on the G15.
   That the missing period is what kept the screen black is our reading of the log, not proven. `debug.xefb_sleep_info` counts what was given back and now lists the PHY too.
   On by default; `debug.xefb_restore` (boot-arg `xeintelfbrestore`) picks the parts: 1 power sequencer and PWM, 2 PHY, 4 cursor, 0 for none.
 - **Brightness over AUX (`xeintelfbaux=1`): after a sleep the panel is told its level in Linux's order, and asked whether it took it** ([#13](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/13)).

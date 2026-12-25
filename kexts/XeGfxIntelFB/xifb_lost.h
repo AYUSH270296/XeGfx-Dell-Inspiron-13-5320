@@ -1,8 +1,9 @@
 // What a system sleep that cuts the power (ACPI S3) takes from the built-in panel's side of the display, besides the pipe:
 // the set-up of port A's combo PHY, the panel power sequencer's delays and the period of the backlight's PWM. Seen on a
-// display 13 laptop (issue 15): all of them came back zero and the screen stayed dark, with the link trained. A sleep that
-// keeps the power (S0 idle) loses none of it, so everything here is saved on the way down, compared on the way up and
-// written only where it differs. The values are the ones the firmware left, not i915's own: on a Raptor Lake-S TX_DW8
+// display 13 laptop (issue 15): all of them came back zero and the screen stayed dark, with the link trained. Everything here
+// is saved on the way down, compared on the way up and written only where it differs. A sleep that keeps the power (S0 idle,
+// Deep Idle) must get no write at all: five of them on a Raptor Lake-S kept COMP_INIT, the delays and the period, so only the
+// loss of one of these counts as a power cut. Another register that differs without that is left as it is. The values are the ones the firmware left, not i915's own: on a Raptor Lake-S TX_DW8
 // differs from what i915 would choose, and works. Registers, fields and order are i915's, named at each step.
 // H gives rd(reg) and wr(reg, value), so tools/tests/test_xifb_lost.sh can run this against a model.
 #ifndef XIFB_LOST_H
@@ -36,8 +37,9 @@ template <class H> static uint32_t xifbPhyLost(H &h, const XifbPhy &p) {
     if (p.held) for (unsigned i = 0; i < XIFB_LOST_N(kXifbPhy); i++) if ((h.rd(kXifbPhy[i].from) & kXifbPhy[i].mask) != p.v[i]) m |= 1u << i;
     return m;
 }
-// Before power well 1, as icl_display_core_init() does, or at least before the port's PLL and lanes are used. Gives what was lost.
+// Only where COMP_INIT itself is gone. Before power well 1, as icl_display_core_init() does, or at least before the port's PLL and lanes are used. Gives what was lost.
 template <class H> static uint32_t xifbPhyRestore(H &h, const XifbPhy &p) {
+    if (!p.held || (h.rd(kXifbPhyInit) & (1u << 31))) return 0;
     const uint32_t lost = xifbPhyLost(h, p);
     for (unsigned i = 0; i < XIFB_LOST_N(kXifbPhy); i++)
         if (lost & (1u << i)) h.wr(kXifbPhy[i].to, (h.rd(kXifbPhy[i].from) & ~kXifbPhy[i].mask) | p.v[i]);
@@ -57,6 +59,11 @@ template <class H> static void xifbSeqSave(H &h, XifbPwrSeq &s, uint32_t pwm) {
     if (off) s.off = off;
     if (cycle) s.cycle = cycle;
     if (period) s.period = period;
+}
+// Reads only: did the power go away? For what a sleep that keeps it may lose as well, and gets back elsewhere (the cursor)
+template <class H> static bool xifbPowerCut(H &h, const XifbPhy &p, const XifbPwrSeq &s) {
+    return (p.held && !(h.rd(kXifbPhyInit) & (1u << 31))) || (s.on && h.rd(0xc7208) != s.on) || (s.off && h.rd(0xc720c) != s.off) ||
+           (s.cycle && (h.rd(0xc7204) & kXifbPpCycle) != s.cycle);
 }
 // i915 pps_init_registers(), from intel_pps_encoder_reset() on resume: before the panel's power goes on
 template <class H> static uint32_t xifbPpsRestore(H &h, const XifbPwrSeq &s) {

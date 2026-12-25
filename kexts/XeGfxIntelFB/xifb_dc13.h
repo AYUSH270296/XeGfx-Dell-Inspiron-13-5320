@@ -102,7 +102,7 @@ template <class H> static void xifbDc13Up(H &h, XifbDc13 &d, const XifbPhy *phy 
     }
     h.wr(0x4421c, ~0u);
     h.wr(0x44408, ~0u); h.wr(0x4440c, d.ier); h.wr(0x44404, d.imr);
-    if (((d.phy ^ h.rd(kXifbPhyInit)) & (1u << 31)) || (phy && xifbPhyLost(h, *phy))) d.err |= 0x200;
+    if (((d.phy ^ h.rd(kXifbPhyInit)) & (1u << 31)) || (d.phyLost && xifbPhyLost(h, *phy))) d.err |= 0x200;
     if (d.cdpll & (1u << 31)) {
         h.wr(0x46070, d.cdpll & ~(3u << 30)); h.wr(0x46070, (d.cdpll & ~(1u << 30)) | (1u << 31));
         if (!xifbDc13Wait(h, 0x46070, 1u << 30, 1u << 30, 1000)) d.err |= 0x20;

@@ -91,5 +91,7 @@ int main() {
       all &= ok("  restore on: set up again before PW_1, no error", !d.err && d.phyLost && !g.bad && same(was, g)); }
     { Gpu g = latitude(), was = g; XifbDc13 d = {}; XifbPhy p = {}; xifbPhySave(g, p); xifbDc13Down(g, d, true); xifbDc13Up(g, d, &p); xifbDc13Pipe(g, d);
       all &= ok("  restore on, nothing lost: nothing written to it", !d.err && !d.phyLost && !g.bad && same(was, g)); }
+    { Gpu g = latitude(); XifbDc13 d = {}; XifbPhy p = {}; xifbPhySave(g, p); xifbDc13Down(g, d, true); g.r[0x1628a0] ^= 1u << 29; const uint32_t v = g.r[0x1628a0]; xifbDc13Up(g, d, &p);
+      all &= ok("  restore on, COMP_INIT kept: another field that moved is left, no error", !d.err && !d.phyLost && !g.bad && g.r[0x1628a0] == v); }
     puts(all ? "all ok" : "FAILED"); return !all;
 }

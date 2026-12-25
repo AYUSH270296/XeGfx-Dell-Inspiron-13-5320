@@ -1040,6 +1040,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         { const uint32_t off = msSince(fPanelOffAt); if (off < 500) IOSleep(500 - off); }
         if (fPower & XIFB_PW_DC) dcSet(0);                          // out of DC5/DC6 before touching the display
         LostIo lost = { this };
+        const bool cut = fLostPhy || xifbPowerCut(lost, fPhyKept, fSeqKept);   // never in a sleep that keeps the power
         if (gRestore & 2) lostPhy(xifbPhyRestore(lost, fPhyKept));  // on display 13 dc13Up() has already done it
         // AUX A and DDI A IO power wells requested by the driver (the WEX lesson: without AUX A power the sink is mute)
         wr(0x45444, rd(0x45444) | 2u); wr(0x45454, rd(0x45454) | 2u);
@@ -1092,7 +1093,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         wr(XIFB_TRANSCONF, s.conf);
         if (!waitReg(XIFB_TRANSCONF, 1u << 30, 1u << 30, 100)) { if (!fPanelErr) fPanelErr = 6; }
         if (!fBlank) { wr(XIFB_P1_CTL, tileNow(s.p1)); wr(XIFB_P1_SURF, rd(XIFB_P1_SURF)); }
-        const bool cur = (gRestore & 4) && lostCursor();
+        const bool cur = cut && (gRestore & 4) && lostCursor();
         // backlight on after the backlight-on delay (T8): PWM, then the panel's backlight enable
         IOSleep(50);
         if (fBlAux.kind) {                                           // over AUX the other way round: the panel must be lit to take them
@@ -1110,7 +1111,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
                 trained ? "ok" : "FAILED", fPanelCr, fPanelEq, fPanelSt[0], fPanelSt[1], fPanelSt[2], fPanelErr, rd(XIFB_TRANSCONF));
         if (fLostSeq || fLostPhy || cur)
             XIFBLOG("panel: given back after the sleep: power sequencer and PWM %x, PHY %03x%s%s", fLostSeq, fLostPhy,
-                    !isMtl() && xifbPhyLost(lost, fPhyKept) ? " (not all of it stayed)" : "", cur ? ", cursor" : "");
+                    fLostPhy && xifbPhyLost(lost, fPhyKept) ? " (not all of it stayed)" : "", cur ? ", cursor" : "");
         return trained;
     }
     // display core down / up for system sleep (XIFB_PW_DC9), with fPowerLock held
@@ -1604,8 +1605,8 @@ private:
         XIFBLOG("sleep: up from state %lu, slept %llu ms since the way down", from, (unsigned long long)fSleptMs);
         // panelUp() has done this where the panel goes off with the display; this is for the others
         if ((gRestore & 1) && !fPanelOff && pwmReg()) {
-            LostIo io = { this }; lostSeq(xifbPwmRestore(io, fSeqKept, fBlCtl));
-            if (!fBlDark && (fBlCtlKept & (1u << 31)) && !(rd(fBlCtl) & (1u << 31))) { wr(fBlCtl + 8, fBlDutyKept); wr(fBlCtl, fBlCtlKept); }
+            LostIo io = { this }; const uint32_t m = xifbPwmRestore(io, fSeqKept, fBlCtl); lostSeq(m);
+            if (m && !fBlDark && (fBlCtlKept & (1u << 31)) && !(rd(fBlCtl) & (1u << 31))) { wr(fBlCtl + 8, fBlDutyKept); wr(fBlCtl, fBlCtlKept); }
         }
         if (fBlDark) {
             fBlDark = false;

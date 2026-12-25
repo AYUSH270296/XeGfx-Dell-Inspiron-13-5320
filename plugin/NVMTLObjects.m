@@ -6776,7 +6776,8 @@ static NVMTLBuffer *nvmtl_bytes_ring(NVMTLCommandBuffer *cb, NSUInteger len, siz
 static id<MTLComputePipelineState> g_nvc_ps[17];   /* 8..10 tensor-core 3/4/5_s, 11..13 32x32 3/4/5_t, 14..15 split-K 4/5_k, 16 reduce (optional) */
 static NSMutableDictionary *g_nvc_part;            /* split-K partial-sum buffer per layer key */
 #define NVC_NC 4                                   /* candidates: 0 fp32 tiles, 1 tensor cores, 2 32x32 tiles, 3 split-K */
-static int nvmtl_nvconv_mma_on(void) { static int on = -1; if (on < 0) { const char *e = getenv("NVMTL_NVCONV_MMA"); on = !(e && e[0] == '0'); } return on; }
+// <wtl/> The tensor-core forms need matrix hardware. Intel's Gfx12 has none: they never built there (issue 19), so they are not tried.
+static int nvmtl_nvconv_mma_on(void) { static int on = -1; if (on < 0) { const char *e = getenv("NVMTL_NVCONV_MMA"); on = e && *e ? e[0] != '0' : nvmtl_vk_vendor() != 0x8086; } return on; }
 #define NVC_CMP 6
 #define NVC_COPY 7
 #define NVC_NVAR 7   /* epilogues 0-4, plus 5 and 6: residual blocks that add their own input */

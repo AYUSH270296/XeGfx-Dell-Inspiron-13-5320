@@ -603,6 +603,20 @@ static int nvmtl_storage_view_needed(uint32_t format, int requested, int native_
     return requested && !native_storage && !a8 && !compressed && twin && nvmtl_vk_format_is_storage(twin);
 }
 
+#include "xg_subgroup.h"
+// <wtl> A kernel that depends on the width of its SIMD group is compiled for 32 threads, the width Metal code is told (xg_subgroup.h).
+// Intel only, on by default: bit 65536 of the second number in xe-live, or NVMTL_SIMD32=0 with NVMTL_PROCESS_ENV=1, turns it off.
+static int xg_simd32_wanted(void)
+{
+    extern unsigned nvmtl_xe_live_second(void);   // NVMTLObjects.m
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("NVMTL_SIMD32"); on = nvmtl_vk_vendor() == 0x8086 && (e && *e ? e[0] != '0' : !(nvmtl_xe_live_second() & 65536u)); }
+    return on;
+}
+static int g_cs_simd32;   // wanted, and the device can
+static const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo k_simd32 = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO, NULL, 32 };
+static const void *nvmtl_cs_width(int needs) { return needs && g_cs_simd32 ? &k_simd32 : NULL; }
+// </wtl>
 /* Every compute pipeline creation goes through here, so the no-bounds-check choice cannot miss a site. */
 static VkResult nvmtl_create_compute_pipeline(VkDevice dev, VkPipelineCache cache, const VkComputePipelineCreateInfo *info,
                                               const VkAllocationCallbacks *allocator, VkPipeline *out)
@@ -612,7 +626,14 @@ static VkResult nvmtl_create_compute_pipeline(VkDevice dev, VkPipelineCache cach
         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT, VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT,
         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DEVICE_DEFAULT_EXT, VK_PIPELINE_ROBUSTNESS_IMAGE_BEHAVIOR_DEVICE_DEFAULT_EXT };
     if (g_compute_unchecked) ci.pNext = &rob;
-    return pvkCreateComputePipelines(dev, cache, 1, &ci, allocator, out);
+    VkResult r = pvkCreateComputePipelines(dev, cache, 1, &ci, allocator, out);
+    if (r != VK_SUCCESS && ci.stage.pNext == &k_simd32) {   // <wtl/> too big for 32 threads: Mesa's own width, as before, and a line in the log
+        if (*out) { pvkDestroyPipeline(dev, *out, allocator); *out = VK_NULL_HANDLE; }
+        ci.stage.pNext = NULL;
+        const VkResult r32 = r; r = pvkCreateComputePipelines(dev, cache, 1, &ci, allocator, out);
+        nvlog("vk: FAILED to compile a kernel for 32 threads (%d), and it depends on that width; at Mesa's own width: %d - its simd_* results may be wrong", r32, r);
+    }
+    return r;
 }
 #undef DECL
 #define LOAD_I(f) do { p##f = (PFN_##f)pvkGetInstanceProcAddr(g_inst, #f); if (!p##f) { nvlog("vk: missing %s", #f); return -1; } } while (0);
@@ -1169,6 +1190,7 @@ static int nvmtl_vk_initialize(void)
         if (lb && *lb ? lb[0] == '1' : (nvmtl_xe_live_second() & 16384u) != 0) {
             setenv("XEGFX_LIGHT_BARRIERS", "1", 1); if (ws || lb) nvlog_raw("vk: light barriers"); }
         else unsetenv("XEGFX_LIGHT_BARRIERS");
+        g_cs_simd32 = xg_simd32_wanted();   // <wtl/>
     }
     g_lib = dlopen(NVMTL_ICD_LIB, RTLD_NOW | RTLD_LOCAL);
     if (g_lib) {
@@ -1421,6 +1443,17 @@ static int nvmtl_vk_initialize(void)
         // know the device supports it
         g_hz_dynr = q13.dynamicRendering == VK_TRUE;
         if (nvmtl_hz_mode() == 1 && g_hz_dynr) { v13.dynamicRendering = VK_TRUE; v13.pNext = v12.pNext; v12.pNext = &v13; }
+        if (g_cs_simd32) {   // <wtl> asked for (Intel): on when the device takes a width of 32 for compute
+            VkPhysicalDeviceSubgroupSizeControlProperties sp = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES };
+            VkPhysicalDeviceProperties2 sp2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &sp };
+            if (pvkGetPhysicalDeviceProperties2) pvkGetPhysicalDeviceProperties2(g_pdev, &sp2);
+            g_cs_simd32 = q13.subgroupSizeControl == VK_TRUE && sp.minSubgroupSize <= 32 && sp.maxSubgroupSize >= 32 && (sp.requiredSubgroupSizeStages & VK_SHADER_STAGE_COMPUTE_BIT);
+            if (g_cs_simd32) {   // the 1.3 struct and the one of this feature must not be in the same chain
+                if (v12.pNext == &v13) v13.subgroupSizeControl = VK_TRUE;
+                else { static VkPhysicalDeviceSubgroupSizeControlFeatures sf; sf = (VkPhysicalDeviceSubgroupSizeControlFeatures){ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES, v12.pNext, VK_TRUE, VK_FALSE }; v12.pNext = &sf; }
+            }
+            nvlog("vk: kernels that depend on the SIMD width %s (the device takes %u to %u threads)", g_cs_simd32 ? "are compiled for 32 threads" : "keep Mesa's width: the device has no size control for compute", sp.minSubgroupSize, sp.maxSubgroupSize);
+        }   // </wtl>
         v12.vulkanMemoryModel = q12.vulkanMemoryModel;
         v12.vulkanMemoryModelDeviceScope = q12.vulkanMemoryModelDeviceScope;
         v11.storageBuffer16BitAccess = q11.storageBuffer16BitAccess;
@@ -6737,6 +6770,7 @@ static int nvmtl_vk_compute_pipeline_create_g_lifetime_body(const void *cs, size
     nvmtl_spirv_texel_mask(cs, n, out->tbm[0]); memset(out->tbm[1], 0, sizeof out->tbm[1]);
     out->tbany = (out->tbm[0][0] | out->tbm[0][1] | out->tbm[0][2] | out->tbm[0][3]) != 0;
     out->lin = nvmtl_spirv_has_specid(cs, n / 4, 3);
+    out->simd32 = (uint32_t)xg_spirv_needs_width(cs, n);   // <wtl/>
     out->bmask_ok = (uint32_t)nvmtl_spirv_bmask(cs, n, out->bmask);
     out->bmask2_ok = (uint32_t)nvmtl_spirv_bmask_x(cs, n, out->bmask2, 1);
     VkShaderModuleCreateInfo smi = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, n, (const uint32_t *)cs };
@@ -6748,7 +6782,7 @@ static int nvmtl_vk_compute_pipeline_create_g_lifetime_body(const void *cs, size
     VkPipelineLayoutCreateInfo plci = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, 0, g_heapSet ? 3 : 2, sl2c, 1, &pcr };
     VKCK(nvmtl_opaque_CreatePipelineLayout(g_dev, &plci, NULL, &out->layout), "vkCreatePipelineLayout(compute)");
     VkComputePipelineCreateInfo cpi = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, NULL, 0,
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_COMPUTE_BIT, mod, "main", NULL },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nvmtl_cs_width(out->simd32), 0, VK_SHADER_STAGE_COMPUTE_BIT, mod, "main", NULL },
         out->layout, VK_NULL_HANDLE, -1 };
     VKCK(nvmtl_opaque_CreateComputePipelines(g_dev, VK_NULL_HANDLE, 1, &cpi, NULL, &out->pipe), "vkCreateComputePipelines");
     out->mod = mod;
@@ -6820,7 +6854,7 @@ static VkPipeline nvmtl_compute_variant(nvk_pipeline *p, const uint32_t l[3])
         VkSpecializationMapEntry me[4] = { { 0, 0, 4 }, { 1, 4, 4 }, { 2, 8, 4 }, { 3, 12, 4 } };
         VkSpecializationInfo si = { 4, me, 16, sd };
         VkComputePipelineCreateInfo cpi = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, NULL, 0,
-            { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_COMPUTE_BIT, (VkShaderModule)p->mod, "main", &si },
+            { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nvmtl_cs_width(p->simd32), 0, VK_SHADER_STAGE_COMPUTE_BIT, (VkShaderModule)p->mod, "main", &si },
             (VkPipelineLayout)p->layout, VK_NULL_HANDLE, -1 };
         VkResult r = nvmtl_create_compute_pipeline(g_dev, VK_NULL_HANDLE, &cpi, NULL, &found);
         if (r != VK_SUCCESS) {

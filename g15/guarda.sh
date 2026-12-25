@@ -9,8 +9,8 @@ XE=; case "$BA" in *" -g15xegfx "*|*" -xegfxteste "*) XE=1;; esac
 
 # GC6 of the NVIDIA GPU (boot argument nvrmgc6). The NVRM kext counts each start with it in the NVRAM variable nvrm-gc6-starts, and comes up
 # without it when it finds a start nobody confirmed. Here a start is confirmed, always with the desktop up: once the GPU went in and came
-# back; after 3 minutes when it went in and is still asleep (it can sleep for hours), or when RM refuses GC6; and when the Mac is shut down or
-# restarted in order, because a Mac that hung does not get that far. A GPU that has not gone in yet proves nothing, so the start waits.
+# back; after 3 minutes when RM refuses GC6; and when the Mac is shut down or restarted in order, because a Mac that hung does not get that
+# far. A GPU that has not gone in yet, or sleeps and has not come back once, proves nothing: the way back is where a Mac hangs. The start waits.
 # A start that was held off says nothing about GC6: its count stays until the person clears it, or a machine that hangs would hang at every
 # second start. A system sleep that hangs after the confirmation is not seen. NVRAM is written only while the count is not zero.
 GC6=; case "$BA" in *" nvrmgc6=1 "*|*" nvrmgc6=2 "*) GC6=1;; esac
@@ -22,9 +22,9 @@ gc6_decide() {
   [ -n "$1" ] || { if [ "$2" -ge 180 ]; then echo none; else echo wait; fi; return; }
   [ "$(gc6_value "$1" HeldOff)" != Yes ] || { echo held; return; }
   [ "$(gc6_value "$1" State)" != lost ] || { echo wait; return; }
-  local in out; in=$(gc6_value "$1" Entries); out=$(gc6_value "$1" Exits)
+  local out; out=$(gc6_value "$1" Exits)
   if [ "${out:-0}" -ge 1 ] && [ "$2" -ge 60 ]; then echo yes
-  elif [ "$2" -ge 180 ] && { [ "${in:-0}" -ge 1 ] || [ "$(gc6_value "$1" State)" = off ]; }; then echo yes
+  elif [ "$2" -ge 180 ] && [ "$(gc6_value "$1" State)" = off ]; then echo yes
   else echo wait; fi
 }
 gc6_ws=; gc6_since=0   # WindowServer, and since when

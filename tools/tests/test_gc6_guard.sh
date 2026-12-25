@@ -26,7 +26,7 @@ awake() { st 0 active 0 0; }; asleep() { awake; st 100 gc6 1 0; }; cycle() { asl
 for a in "nvrmgc6=1" "-xegfxteste xegfxboot=1 nvrmgc6=1" "nvrmgc6=2"; do
   t "in and back once" 130-140 "$a" %01 1500 < <(cycle)
   t "never goes in: it says nothing" never "$a" %01 1500 < <(awake)
-  t "goes in late" 700-765 "$a" %01 1500 < <(awake; st 700 gc6 1 0)
+  t "goes in late" 900-965 "$a" %01 1500 < <(awake; st 700 gc6 1 0; st 900 active 1 1)
   t "hangs when it goes in late" never "$a" %01 690 < <(awake; st 700 gc6 1 0)
   t "never went in, shut down in order" 600-660 "$a" %01 1500 term=600 < <(awake)
   t "restarted in order a minute after the desktop" 70-80 "$a" %01 1500 term=70 < <(asleep)
@@ -35,9 +35,11 @@ for a in "nvrmgc6=1" "-xegfxteste xegfxboot=1 nvrmgc6=1" "nvrmgc6=2"; do
   t "shut down in order with the GPU lost" never "$a" %01 1500 term=600 < <(lost)
   t "shut down in order, held off" never "$a" %01 1500 term=600 < <(held)
   t "shut down in order, confirmed already" 130-140 "$a" %01 1500 term=600 < <(cycle)
-  t "asleep, and it never comes back" 185-200 "$a" %01 1500 < <(asleep)
+  t "asleep, and not back yet: it says nothing" never "$a" %01 1500 < <(asleep)
+  t "asleep for long, and shut down in order" 900-965 "$a" %01 1500 term=900 < <(asleep)
+  t "hangs on the first way back, after a long sleep" never "$a" %01 1195 < <(asleep; st 1200 active 1 1)
   t "shut down while asleep, a minute after it went in" never "$a" %01 165 < <(asleep)
-  t "lost after a long sleep: confirmed before that" 185-200 "$a" %01 1500 < <(asleep; st 1200 lost 1 1)
+  t "lost on the first way back, after a long sleep" never "$a" %01 1500 < <(asleep; st 1200 lost 1 0)
   t "back while the desktop is still coming up" 70-80 "$a" %01 900 < <(st 0 active 2 2)
   t "held off: the count stays" never "$a" %01 900 < <(held)
   t "the GPU did not come back" never "$a" %01 900 < <(lost)
@@ -48,7 +50,7 @@ for a in "nvrmgc6=1" "-xegfxteste xegfxboot=1 nvrmgc6=1" "nvrmgc6=2"; do
   t "restarted two minutes after the desktop" never "$a" %01 130 < <(awake)
   t "GC6 refused by RM" 185-200 "$a" %01 900 < <(st 0 off 0 0)
 done
-t "with the probes off once XeGfx is confirmed" 185-260 "-xegfxteste xegfxboot=1 nvrmgc6=1" %01 1500 probe < <(asleep; st 1200 active 1 1)
+t "with the probes off once XeGfx is confirmed" 1200-1265 "-xegfxteste xegfxboot=1 nvrmgc6=1" %01 1500 probe < <(asleep; st 1200 active 1 1)
 for a in "keepsyms=1" "nvrmgc6=0" "xnvrmgc6=1" "nvrmgc6=10"; do t "without the argument: nothing at all" nothing "$a" %01 900 < <(cycle); done
 t "XeGfx without GC6: the count is not touched" never "-xegfxteste xegfxboot=1" %01 900 < <(cycle)
 # in real time: a shutdown does not wait for the pause between two looks

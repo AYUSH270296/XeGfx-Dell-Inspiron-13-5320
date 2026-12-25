@@ -9,6 +9,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   Mesa names every memory of the process in each submission, so the next one asked the kernel for pages that were no longer mapped: `errno 14`, `VK_ERROR_DEVICE_LOST`, and CoreAnimation aborts WindowServer.
   The surface is now released after the import, and an import that waits to be freed is left out of later submissions. 0.3.0 keeps the last 24 surfaces for 1.5 seconds, which hides this most of the time.
   Reproduced on the G15 in a test program of ours (`g15/medir/solta-superficie.m`), not in WindowServer: with 30 surfaces freed per round 0.3.0's plugin failed 6 rounds of 6, and the new one none of 6; the kernel's messages are those of the report. Not confirmed on that laptop yet.
+- **An update of the plugin no longer throws away every lowered shader on disk.** The copies were named by the plugin's build, so any change to it made all of them again.
+  They are now named by the text of the passes that make them (`build/lower_passes.sh`), and a test fails if those passes start to use something outside that text (`tools/tests/test_lower_passes.sh`).
+  With 24 pipelines and six Core Image filters: a second build of the plugin made none of the 104 copies again (before, all 104, with the same contents). They are made again once, by the first version with this change.
 - **`newBufferWithBytesNoCopy:` gives the memory back to the app.** Its deallocator was called with a NULL pointer and length 0, so an app that frees by that pointer leaked every such buffer (36 of 36 in the test; now none).
   It is also called only after the GPU has finished with the pages: before, freeing them early could fail the next submission in the same way.
 - **The store of ready pages follows the size of the desktop.** The driver keeps zeroed pages ready so that a new window does not wait for them. The store was always 64 MB, which is

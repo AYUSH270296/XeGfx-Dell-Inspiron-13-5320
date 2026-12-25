@@ -13,8 +13,10 @@ O=${XEGFX_OUT:-$HOME/src/XeGfx-build}/plugin
 mkdir -p "$O"
 RDEF=""; [ -n "${RELEASE:-}" ] && RDEF="-DNVMTL_RELEASE=1"
 cd "$R/plugin"
+# names the copies of lowered shaders on disk: they are made again when these passes change, not at every build of the plugin
+PASSES=$("$R/build/lower_passes.sh" .)
 xcrun clang -arch x86_64 -bundle -fobjc-arc -O1 $RDEF -Wno-protocol -Wno-incomplete-implementation \
-  -DXEGFX_OWN_DEVICE_CLASS -include xe_names.h   -mmacosx-version-min=15.0 -I"$DEPS/Vulkan-Headers/include" -o "$O/NVMTLDriver" NVMTLDevice.m nvmtl_dlss.c dlss/elfhost.c dlss/lnxlibc.c \
+  -DNVMTL_LOWER_PASSES="\"$PASSES\"" -DXEGFX_OWN_DEVICE_CLASS -include xe_names.h   -mmacosx-version-min=15.0 -I"$DEPS/Vulkan-Headers/include" -o "$O/NVMTLDriver" NVMTLDevice.m nvmtl_dlss.c dlss/elfhost.c dlss/lnxlibc.c \
   -framework Foundation -framework Metal -framework IOSurface -framework IOKit -framework CoreFoundation -framework MetalFX -liconv 2>"$O/NVMTLDriver.err" \
   || { echo "compile failed"; grep -A2 ': error:' "$O/NVMTLDriver.err" | head -30; exit 5; }
 codesign -f -s - "$O/NVMTLDriver" 2>/dev/null

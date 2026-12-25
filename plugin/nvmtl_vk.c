@@ -5632,6 +5632,8 @@ int nvmtl_vk_pipeline_create_ex(const void *vs, size_t vn, const void *fs, size_
 {
     return nvmtl_vk_pipeline_create_ex2(vs, vn, fs, fn, vkfmt, hasDepth ? VK_FORMAT_D32_SFLOAT : 0, out);
 }
+// <lower-passes> to </lower-passes>, and the three headers in it: all that turns a module into its lowered form, apart from the translator.
+// build_plugin.sh hashes this text into the name of the copies on disk; tools/tests/test_lower_passes.sh fails when the span calls anything new.
 #include "nvmtl_physical_bounds.h"
 #include "nvmtl_independent_helpers.h"
 static NSData *nvmtl_safe_physical_shader(const void *data, size_t len) {
@@ -5667,13 +5669,19 @@ static int nvmtl_spirv_ssbo_table(const void *spv, size_t n)
 }
 static _Atomic unsigned long long g_g1_refused;
 // <wtl> The disk copy of a lowered module, in the folder and format of the translated ones (checked whole when read, trimmed with them). The
-// name carries the translator build; this plugin's build and its modes are in the hash, because the passes after the translator are here.
+// name carries the translator build; the text of the passes in this file (NVMTL_LOWER_PASSES) and their modes are in the hash. It was the
+// plugin's build: any other change to the plugin threw every copy away, and 89 of 100 made again were the same. A plugin built without
+// NVMTL_LOWER_PASSES still goes by its build.
 // Contents: the 4 info words, then the module. Refusals are not stored. NVMTL_LOWERCACHE_OFF=1 turns it off.
 static NSString *nvmtl_lowered_path(NSData *key) {
     static int on = -1; static char build[NVMTL_SPVCACHE_TAG_MAX]; static dispatch_once_t once;
     dispatch_once(&once, ^{ on = !getenv("NVMTL_LOWERCACHE_OFF") && !getenv("NVMTL_SPVCACHE_OFF")
         && !getenv("NVMTL_NO_TG_LINEARIZE") && !getenv("NVMTL_NO_AIR_ALIGN") && !getenv("NVMTL_NO_WIDE_WORD_LOAD")   // the translator's own switches for this step
+#ifdef NVMTL_LOWER_PASSES
+        && snprintf(build, sizeof build, "passes-%s", NVMTL_LOWER_PASSES) > 0; });
+#else
         && nvmtl_translator_uuid_tag((const void *)nvmtl_lowered_path, build, sizeof build); });
+#endif
     if (!on || !nvmtl_xlate_ready()) return nil;
     const uint8_t mode[2] = { (uint8_t)nvmtl_table_ubo(), (uint8_t)nvmtl_align_guard_on() };
     CC_SHA256_CTX c; unsigned char h[CC_SHA256_DIGEST_LENGTH]; CC_SHA256_Init(&c);
@@ -5761,6 +5769,7 @@ static NSData *nvmtl_address_shader_g0(const void *data, size_t len, uint32_t fl
     if (info && !nvmtl_align_guard_on()) memset(info, 0, 4 * sizeof *info);
     NSData *result = nvmtl_safe_physical_shader(out, n); xlate_free(out, n); return result;
 }
+// </lower-passes>
 // <wtl> The SAFE module of a render shader puts every access whose alignment was only promised at the size of its scalar. For half-precision
 // data that is 2 bytes, and below 4 the Intel compiler reads each 16-bit value with a message of its own: QuartzCore's video colour
 // conversion re-read ~60 constants for every pixel. A buffer is bound at a multiple of 4 at least, which is all this keeps of the

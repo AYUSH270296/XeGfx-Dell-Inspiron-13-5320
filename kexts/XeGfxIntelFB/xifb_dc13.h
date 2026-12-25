@@ -9,6 +9,7 @@
 #ifndef XIFB_DC13_H
 #define XIFB_DC13_H
 #include <stdint.h>
+#include "xifb_lost.h"
 
 // what pipe A, its transcoder and the display core hold besides kPnlRegs in intelfb.cpp. Settings only: no status, no
 // command registers, nothing that starts the pipe, the plane or the cursor.
@@ -29,10 +30,10 @@ static constexpr uint32_t kXifbDc13Pipe[] = {                       // with the 
 
 struct XifbDc13 {
     uint32_t w1, w2, a1, a2, d1, d2, cdctl, cdpll, phy, imr, ier, db[4], core[XIFB_DC13_N(kXifbDc13Core)], pipe[XIFB_DC13_N(kXifbDc13Pipe)];
-    uint32_t err, lost, after[4]; bool on;
+    uint32_t err, lost, phyLost, after[4]; bool on;
 };
 // err: 1 DBUF still on, 2 CDCLK PLL still locked, 4 a pipe's well or PW_2 still on, 8 PW_1 still on, 0x10 a well did not
-// come back, 0x20 CDCLK PLL not locked, 0x40 DBUF not back, 0x80 fuses not distributed, 0x200 port A's PHY lost its setup,
+// come back, 0x20 CDCLK PLL not locked, 0x40 DBUF not back, 0x80 fuses not distributed, 0x200 port A's PHY lost its setup and does not have it back,
 // 0x1000 refused: another pipe runs, 0x2000 refused: colour tables only the firmware knows
 
 static constexpr uint32_t kXifbDc13Dbuf[4] = { 0x45008, 0x44fe8, 0x44300, 0x44304 };
@@ -82,11 +83,14 @@ template <class H> static bool xifbDc13Down(H &h, XifbDc13 &d, bool colours) {
 template <class H> static void xifbDc13Put(H &h, XifbDc13 &d, const uint32_t *reg, const uint32_t *val, unsigned n) {
     for (unsigned i = 0; i < n; i++) if (h.rd(reg[i]) != val[i]) { d.lost++; h.wr(reg[i], val[i]); }
 }
-template <class H> static void xifbDc13Up(H &h, XifbDc13 &d) {
+// phy: port A's PHY as it was with the panel on, null to leave it alone. phyLost: what of it had to be written back
+template <class H> static void xifbDc13Up(H &h, XifbDc13 &d, const XifbPhy *phy = nullptr) {
     if (!d.on) return;
+    d.phyLost = 0;
     h.wr(0x45504, h.rd(0x45504) & ~0xbu);                            // DC9 off, no other DC state
     h.wr(0x46430, h.rd(0x46430) | (1u << 15));                       // Wa_16013190616, before PW_1
     if (!xifbDc13Wait(h, 0x42000, 1u << 27, 1u << 27, 1000)) d.err |= 0x80;   // PG0's fuses
+    if (phy) d.phyLost = xifbPhyRestore(h, *phy);                    // i915: all combo PHYs, then PW_1
     for (unsigned i = 0; i < 6; i++) {
         const uint32_t req = 2u << (2 * kXifbDc13Well[i]), st = req >> 1, fuse = 1u << (26 - kXifbDc13Well[i]);
         if (!((d.w1 | d.w2) & req)) continue;
@@ -98,7 +102,7 @@ template <class H> static void xifbDc13Up(H &h, XifbDc13 &d) {
     }
     h.wr(0x4421c, ~0u);
     h.wr(0x44408, ~0u); h.wr(0x4440c, d.ier); h.wr(0x44404, d.imr);
-    if ((d.phy ^ h.rd(0x162100)) & (1u << 31)) d.err |= 0x200;       // PORT_COMP_DW0_A, COMP_INIT
+    if (((d.phy ^ h.rd(kXifbPhyInit)) & (1u << 31)) || (phy && xifbPhyLost(h, *phy))) d.err |= 0x200;
     if (d.cdpll & (1u << 31)) {
         h.wr(0x46070, d.cdpll & ~(3u << 30)); h.wr(0x46070, (d.cdpll & ~(1u << 30)) | (1u << 31));
         if (!xifbDc13Wait(h, 0x46070, 1u << 30, 1u << 30, 1000)) d.err |= 0x20;

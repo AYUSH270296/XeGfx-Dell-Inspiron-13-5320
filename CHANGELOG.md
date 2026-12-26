@@ -55,7 +55,8 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **Display 13 (Alder Lake-P and -H, Raptor Lake-P): the pipe's settings survive a night with DC9** (`xefb_power=229376`, off by default). They were read again at every entry into DC9, also in the short maintenance
   wakes where the panel stays off and the last DC9 has already taken them: from the second entry on, zeros were kept and written back when the panel came up (the scaler, gamma mode, chicken bits, VRR and others, 20 registers).
   Now they are read once and kept until the panel has them back. Found by reading the code after the picture came back as eight small copies on an ASUS ROG (`46a6`) at the end of a night with eight such wakes
-  ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)); whether it explains that picture is not known yet. Reproduced and fixed against a model of the registers, not run on a machine. Display 12 is not affected.
+  ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)); the photo fits a 1920x1200 desktop with the scaler off on that 2560x1600 panel, to be confirmed by the reporter. Choosing another resolution brings the picture back.
+  Reproduced and fixed against a model of the registers, not run on a machine. Display 12 is not affected.
 - **A switch, off, against one extra full-screen copy per frame in every mode that is not the panel's own size** (`xegfxagdc_scaled=1`, or `sudo sysctl debug.xegfx_agdc_scaled=1` and a change of resolution).
   The driver told WindowServer that the screen takes pictures of the panel's size only, whatever the mode. In a scaled mode macOS therefore composed into a picture of its own and copied it whole at the end of each frame:
   2.8 ms or more per frame on the G15 with the 3840x2160 desktop, and none in 1920x1080. With the switch the answer gives the mode's size, as Apple's Tiger Lake driver does. The copy is gone, and WindowServer

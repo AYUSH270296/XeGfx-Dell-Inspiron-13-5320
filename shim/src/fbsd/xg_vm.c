@@ -1272,17 +1272,26 @@ xg_vm_alloc_chunk(vm_object_t object, vm_pindex_t pindex, int req, u_long *np)
 	return (m);
 }
 
-/* the chunk's pages after its first, which is already in the object at pindex (object write locked throughout) */
-static void
+/*
+ * The chunk's pages after its first, which is already in the object at pindex (object write locked throughout). Returns how many of np are in.
+ * An insert fails when the tree needs a node and there is no memory for it: the indexes are empty. The pages from there on go back to the run,
+ * and their indexes get single pages later, from a caller that can wait. This used to panic (a Mac short of memory, not a bug).
+ */
+static u_long
 xg_vm_chunk_fill(vm_object_t object, vm_page_t m, vm_pindex_t pindex, u_long np)
 {
 	for (u_long i = 1; i < np; i++) {
 		vm_page_t n = m + i;
 
 		n->valid = VM_PAGE_BITS_ALL;	/* zeroed (PG_ZERO) at allocation */
-		if (xg_vm_insert(n, object, pindex + i) != 0)
-			panic("xegfx: vm: chunk page %lu of an empty block is taken", (u_long)(pindex + i));
+		if (xg_vm_insert(n, object, pindex + i) != 0) {
+			n->valid = 0;
+			for (u_long k = i; k < np; k++)
+				xg_vm_page_release(m + k);	/* never entered the object */
+			return (i);
+		}
 	}
+	return (np);
 }
 
 /* a new zero-filled page at pindex; the object is write locked, WAITFAIL may drop it to wait */
@@ -1319,7 +1328,7 @@ xg_vm_alloc_obj(vm_object_t object, vm_pindex_t pindex, int req, struct pctrie_i
 		return (NULL);
 	}
 	if (np > 1) {
-		xg_vm_chunk_fill(object, m, pindex, np);
+		np = xg_vm_chunk_fill(object, m, pindex, np);
 		if (pages != NULL)
 			pctrie_iter_reset(pages);	/* the other pages went in behind the iterator */
 	}

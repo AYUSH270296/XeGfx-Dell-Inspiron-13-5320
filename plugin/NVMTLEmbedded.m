@@ -281,9 +281,24 @@ static void nvmtl_clear_embedded_slot(NVMTLCommandBuffer *cb, uint32_t set, uint
         nvmtl_vk_bind_storage_view(&cb->_c, set, slot, NULL);
     }
 }
+// <wtl/> bit 16777216 of xe-live's second number, NVMTL_BIND_QUICK=0/1 for a bench; off by default
+static BOOL nvmtl_bind_quick_on(void)
+{
+    extern unsigned nvmtl_xe_live2_raw(void);
+    static int env = -2; if (env == -2) { const char *e = getenv("NVMTL_BIND_QUICK"); env = e && *e ? e[0] == '1' : -1; }
+    return env >= 0 ? env : (nvmtl_xe_live2_raw() & 16777216u) != 0;
+}
 void nvmtl_bind_embedded(NVMTLCommandBuffer *cb, uint32_t set, NVMTLFunction *fn, NVMTLBuffer *__strong const *bufAt, const NSUInteger *offAt)
 {
     if (!cb || !fn) return;
+    extern int nvmtl_vk_emb_same(nvk_cmdbuf *, uint32_t, const void *, const uint64_t *, uint32_t);
+    extern void nvmtl_vk_emb_note(nvk_cmdbuf *, uint32_t, const void *, const uint64_t *, uint32_t);
+    // <wtl> most functions bind nothing here, or only the samplers written in the shader: the first are done after one look, the second
+    // are not bound again while the same function draws and no texture or sampler slot has changed since (emb_note with an empty key)
+    static const uint64_t noKey[1]; const BOOL quick = nvmtl_bind_quick_on(); const unsigned char kind = quick ? atomic_load_explicit(&fn->_bindKind, memory_order_relaxed) : 0;
+    if (kind == 1) { nvmtl_vk_parked_samplers_keep(&cb->_c, set, 0); return; }
+    if (kind == 2 && nvmtl_vk_emb_same(&cb->_c, set, (__bridge void *)fn, noKey, 0)) return;
+    // </wtl>
     NSArray<NSArray *> *statics = nvmtl_static_samplers_on() ? nvmtl_static_samplers(fn) : nil;
     NSArray<NVMTLEmbeddedPlan *> *embedded = nvmtl_embedded_plan(fn);
     // give the app back any sampler slot an earlier shader parked its own sampler in and this one leaves alone
@@ -297,9 +312,8 @@ void nvmtl_bind_embedded(NVMTLCommandBuffer *cb, uint32_t set, NVMTLFunction *fn
         if (nvmtl_vk_bind_parked_sampler(&cb->_c, set, [pair[0] unsignedIntValue], &s->_s))
             nvlog("static sampler slot %@: bind FAILED", pair[0]);
     }
-    if (!embedded.count) return;
-    extern int nvmtl_vk_emb_same(nvk_cmdbuf *, uint32_t, const void *, const uint64_t *, uint32_t);
-    extern void nvmtl_vk_emb_note(nvk_cmdbuf *, uint32_t, const void *, const uint64_t *, uint32_t);
+    if (quick && !kind) atomic_store_explicit(&fn->_bindKind, embedded.count ? 3 : statics.count ? 2 : 1, memory_order_relaxed);   // <wtl/>
+    if (!embedded.count) { if (quick && statics.count) nvmtl_vk_emb_note(&cb->_c, set, (__bridge void *)fn, noKey, 0); return; }   // <wtl/>
     uint64_t embKey[480]; uint32_t embN = 0; BOOL embKeyed = embedded.count * 3 <= 480, embSurf = NO;
     if (embKeyed) {
         for (NVMTLEmbeddedPlan *plan in embedded) {

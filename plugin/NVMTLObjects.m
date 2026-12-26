@@ -8429,7 +8429,8 @@ static void nvmtl_late_present(void) {
 // 1048576, likewise: they count such windows and say so in the system log. A file without it means 0; no file means 1.
 // 2097152, 4194304 and 8388608, everywhere, re-read like the first number, off by default: descriptor sets taken two at a time, not 32 (nvmtl_vk.c); the clock
 // that says when to read this file again is read once per command buffer, not at every bind and draw; a finished command buffer is freed without
-// the lock that a submit holds.
+// the lock that a submit holds. 16777216, likewise: a shader's own samplers are bound once, not at every draw
+// (nvmtl_bind_embedded).
 // 512 constant tables read as one block; read when the process starts, so it needs a restart to change (WindowServer survives a logout).
 // 2097152 surface textures kept 1.5 s for the next wrap (NVMTLDevice.m), 268435456 half constants read together, 536870912 shared blocks, 1073741824 list of the memory in use.
 #define NVMTL_XE_LIVE_DEFAULT (512u | 8192u | 16384u | 2097152u | 33554432u | 67108864u | 268435456u | 536870912u | 1073741824u)

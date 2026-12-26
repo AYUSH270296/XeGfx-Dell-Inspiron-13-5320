@@ -312,6 +312,8 @@ void nvmtl_texture_desc_swizzle(NVMTLTexture *t, MTLTextureDescriptor *d);
 @interface NVMTLFunction () { @public NSString *_label; } @end
 // machine code compiled ahead of time for this function (NVMTLSass.m), nil otherwise
 @interface NVMTLFunction () { @public id _sassKernel; } @end
+// <wtl/> what every draw with it binds besides the app's own (nvmtl_bind_embedded): 0 not looked at yet, 1 nothing, 2 its own samplers only, 3 more
+@interface NVMTLFunction () { @public _Atomic unsigned char _bindKind; } @end
 @interface NVMTLLibrary () { @public NSString *_label; } @end
 @interface NVMTLCommandQueue () { @public NSString *_label; } @end
 // Intel: what setGPUPriority: and setBackgroundGPUPriority: were given, plus one; 0 = never set

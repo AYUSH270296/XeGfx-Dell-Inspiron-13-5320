@@ -116,12 +116,13 @@ xg_dma_stolen_init(void)
 	    mtl ? " (unused: i915 reads GGC/LMEMBAR on this IP)" : "");
 }
 
-/* Bus addresses. The shim hands out physical addresses as DMA addresses, which holds only without VT-d. */
+/* Bus addresses. The shim hands out physical addresses as DMA addresses, which holds only while no VT-d unit translates the iGPU's. */
+static int xg_dma_translated;
 
 int
 xg_dma_iommu_active(void)
 {
-	return (xg_dma_xnu_iommu_state() != XG_DMA_IOMMU_NONE);
+	return (xg_dma_translated);
 }
 
 /*
@@ -453,6 +454,9 @@ xg_dma_backlight_set(int unit, unsigned int brightness)
 void
 xg_dma_init(void)
 {
+	unsigned long long unit = 0;
+	unsigned int gsts = 0;
+
 	if (xg_dma_up)
 		return;
 	sx_init(&xg_dma_sx, "xg_dma");
@@ -463,7 +467,18 @@ xg_dma_init(void)
 		printf("xegfx: no IOMMU, DMA addresses are physical\n");
 		break;
 	case XG_DMA_IOMMU_ACTIVE:
-		printf("xegfx: VT-d remapping is active, 1:1 DMA addresses will not work\n");
+		switch (xg_dma_xnu_remapped(0, 2, 0, &unit, &gsts)) {
+		case 1:
+			xg_dma_translated = 1;
+			printf("xegfx: VT-d translates the iGPU's DMA (unit 0x%llx, status 0x%x): i915 cannot run\n", unit, gsts);
+			break;
+		case 0:
+			printf("xegfx: VT-d is on, but not for the iGPU (unit 0x%llx, status 0x%x): DMA addresses are physical\n", unit, gsts);
+			break;
+		default:
+			printf("xegfx: VT-d is on, and the iGPU's unit was not found: going on\n");
+			break;
+		}
 		break;
 	default:
 		printf("xegfx: IOMMU state not known yet\n");

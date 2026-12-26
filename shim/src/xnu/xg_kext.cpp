@@ -25,6 +25,7 @@
 #include <sys/sysctl.h>
 #include <string.h>
 #include "xg_guard.h"
+#include "xg_dma.h"
 #include "xg_i915.h"
 #include "xg_d3.h"
 #include "xg_fd.h"
@@ -702,7 +703,15 @@ xg_run_stage(int s)
 			/* every IOPCIDevice into newbus (config reads only), then vgapci on the Intel display function so
 			 * stage 4's drm drivers have a device to probe; the old PCI personality used to trigger this */
 			IOPCIDevice *gpu = xg_find_igpu();
-			int err = gpu ? xg_pci_xnu_start(gpu) : ENODEV;
+			int any = 0, err = gpu ? 0 : ENODEV;
+			/* firmware loads and every buffer would go to the wrong memory: the GPU never starts, so say why instead */
+			if (xg_dma_iommu_active() && !PE_parse_boot_argn("-xegfxvtd", &any, sizeof(any))) {
+				IOLog("XeGfx: VT-d translates the iGPU's memory addresses, and XeGfx does not support that: not starting. "
+				    "Set DisableIoMapper in OpenCore, or turn VT-d off in the BIOS (-xegfxvtd starts anyway)\n");
+				err = ENOTSUP;
+			}
+			if (err == 0)
+				err = xg_pci_xnu_start(gpu);
 			OSSafeReleaseNULL(gpu);
 			rc = err ? -err : 1;
 			xg_newbus_dump();

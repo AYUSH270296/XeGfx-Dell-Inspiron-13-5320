@@ -23,11 +23,13 @@ extern "C" {
 int xg_dma_xnu_cfg_read32(unsigned int bus, unsigned int slot, unsigned int func, unsigned int off,
     unsigned int *val);
 int xg_dma_xnu_iommu_state(void);
+/* with a system mapper: 1 the unit over this function translates, 0 it does not, -1 cannot tell; its registers and its status for the log */
+int xg_dma_xnu_remapped(unsigned int bus, unsigned int slot, unsigned int func, unsigned long long *unit, unsigned int *gsts);
 
 /* FreeBSD side (xg_dma.c) */
 void xg_unimpl(const char *name) __attribute__((__noreturn__));	/* xg_kext.cpp */
 void xg_dma_init(void);
-int xg_dma_iommu_active(void);
+int xg_dma_iommu_active(void);	/* after xg_dma_init: the iGPU's DMA is translated, i915 cannot run */
 void xg_dma_acpi_notify(int kind, unsigned int type, unsigned int data);
 void xg_dma_acpi_set_target_state(unsigned int state);
 int xg_dma_backlight_get(int unit, unsigned int *brightness);

@@ -108,8 +108,18 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   if the panel needs 25 ms to get ready. `sysctl debug.xefb_aux_info` counts all of this. `xeintelfbaux=3` goes back to 0.3.0's way; `xeintelfbaux=5` also keeps bit 7 of DPCD 0x344 out (i915 keeps it on a panel that claims SDP colorimetry, as this one does).
   Until there is a picture to show, the panel stays dark. Nothing changes on a panel dimmed by PWM.
 - **A quick restart no longer counts as a failed start.** XeGfx counts each start until the desktop has been up for three minutes, and declines the next one if that never came (no Metal, `stage 0`). A Mac restarted in order before that was counted too
-  (seen in [#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17), and probably [#26](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/26)). Now a restart or shutdown in order, after at least 30 seconds of desktop with no GPU hang, confirms the start.
+  (seen in [#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17), and probably [#26](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/26)). Now a restart or shutdown in order, after at least 30 seconds of desktop with no GPU hang, confirms the start,
+  in both counts: the display kext keeps its own, and two quick restarts used to turn it off.
   A hang or a power cut still counts. Tested with a pretended clock (`tools/tests/test_gc6_guard.sh`), not on a real shutdown yet.
+- **An update that fails leaves the version that was working.** When a step of `instalar.sh instalar` failed, XeGfx was taken out altogether, with the switches in `xe-live`, and the collection could be replaced by the copy
+  made at the first installation, which may be months old. Now everything goes back to what it was before the command, and the collection in use is not touched until the new one is ready. The same for `plugin`, which left no Metal plugin at all,
+  and for `voltar`, which now stops instead of using the old copy (from Recovery it still does). Tested in a pretended `/Library` with each step made to fail (`tools/tests/test_instalar.sh`).
+- **`instalar.sh mux-voltar` no longer puts old NVIDIA kexts over a NullMoth updated since `mux`.** It says so and changes nothing.
+- **A kernel panic when memory runs out while an app takes GPU memory is gone** ("chunk page ... of an empty block is taken"). It was found by reading the code, nobody reported it. The pages that did not fit go back, and are asked for again one by one.
+  Tested outside the kernel with the memory ending at each of the 16 pages (`tools/tests/test_xg_chunk.sh`).
+- **With VT-d on, XeGfx looks at the iGPU's own unit instead of warning that it will not work.** The warning was wrong for most laptops: they describe the iGPU in a unit of its own, and macOS leaves that one alone.
+  When the iGPU's memory addresses are translated, which XeGfx does not support, it now stops before starting the GPU and says what to change (`DisableIoMapper`, or VT-d in the BIOS); `-xegfxvtd` starts it anyway.
+  Read in Apple's code and tested with tables made for it (`tools/tests/test_xg_dmar.sh`); **not tried yet on a Mac with VT-d on**.
 - **Compute shaders that work with SIMD groups give the right numbers** ([#19](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/19)). The driver tells apps that a SIMD group has 32 threads, but Mesa built many of
   these shaders for 16: `simd_sum(1)` answered 16, and a product of two `simdgroup_float8x8` was wrong in all 64 values. A shader whose result can depend on the width is now built for 32; every other shader keeps the width Mesa chose.
   Products of `simdgroup_half8x8` did not build at all, for want of matrix hardware; they are now made of ordinary operations. And three convolution shaders for matrix hardware (`nvconvm3_s`, `m4_s`, `m5_s`) are no longer tried on Intel, so their messages are gone.

@@ -4,7 +4,7 @@ Files: `shim/src/fbsd/xg_dma.c` (FreeBSD side), `shim/src/xnu/xg_dma.cpp` (IOKit
 
 ## Start order
 
-`xg_dma_init()` has to run once from the kext start, after `xg_kern_init()` and before any drm or i915 module init. It sets up the lock the notifier and backlight lists use, fills the stolen memory globals and logs the IOMMU state. The ACPI notifier and backlight entry points panic with a clear message if they run before it.
+`xg_dma_init()` has to run once from the kext start, after `xg_kern_init()` and before any drm or i915 module init. It sets up the lock the notifier and backlight lists use, fills the stolen memory globals and finds out whether VT-d translates the iGPU's DMA. The ACPI notifier and backlight entry points panic with a clear message if they run before it.
 
 ## DMA addresses
 
@@ -12,7 +12,9 @@ LinuxKPI's own `linux_pci.c` implements `linux_dma_tag_init*`, `lkpi_dma_map_phy
 
 The policy the shim assumes: a bus address is the physical address (1:1). That is true only while no IOMMU translates the iGPU's DMA. LinuxKPI's `device_iommu_mapped()` always says false, so i915 cannot notice VT-d on its own.
 
-Detection: `xg_dma_iommu_active()` (FreeBSD side) reads `IOMapper::gSystem` through `xg_dma_xnu_iommu_state()`. The values are 0 for no mapper, 1 while the platform has not decided, 2 when a mapper is expected and otherwise a pointer to the live AppleVTD mapper. XeGfx loads late, so "unknown" should not be seen in practice; it is treated as active. On the Legion (2026-10-20, macOS 26.7.1) `ioreg -c AppleVTD` shows no instance, so 1:1 holds there. When the mapper is active, busdma has to map through `IODMACommand` with the device's mapper instead of returning physical addresses, or refuse to attach. The pci area's `bus_dma_tag_create` should check `xg_dma_iommu_active()` and fail with `ENXIO` until that path exists.
+Detection. `IOMapper::gSystem` (`xg_dma_xnu_iommu_state()`) is 0 with no mapper, 1 while the platform has not decided, 2 when a mapper is expected and otherwise the live AppleVTD mapper. With 0 nothing is translated. A mapper alone does not say that the iGPU's DMA is translated: `unit_init` in IOPCIFamily 2.9 (macOS 26.7.3) does not translate in a unit whose scope is one endpoint on bus 0 and nothing else, and laptops give the iGPU such a unit (Dell G15 5530: 0xfed90000, scope 00:02.0). So with a mapper, `xg_dma_xnu_remapped()` finds the unit over 00:02.0 in the DMAR table (`shim/include/xg_dmar.h`, tested by `tools/tests/test_xg_dmar.sh`) and reads its status register: bit 31 says whether it translates.
+
+When it does, `xg_dma_iommu_active()` is true and stage 3 fails, before the iGPU is offered to i915: its firmware and every buffer would be read from the wrong memory. The start is taken out of the count after three minutes, like any stage that fails cleanly. `-xegfxvtd` goes on anyway. To support translation, busdma would have to map through `IODMACommand` with the device's mapper. Not tried yet on a Mac with VT-d on: on the Legion (2026-10-20, macOS 26.7.1) and on the G15 there is no AppleVTD.
 
 i915 also reads `i915_vtd_active()` to turn off stolen memory on gen < 8; that does not matter for Gen12+.
 

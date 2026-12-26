@@ -3,19 +3,21 @@
 # 2097152 conjuntos de dois em dois, 4194304 relogio uma vez por envio, 8388608 soltar um envio sem a trava). Uma janela com texto cresce e diminui.
 # Conta instrucoes, que quase nao variam com o relogio do processador. O xe-live volta ao que era no fim, mesmo com Ctrl+C. ~1 minuto; nao mexa no Mac.
 #   sudo bash g15/medir/ab-cpu-quadro.sh
+#   sudo bash g15/medir/ab-cpu-quadro.sh samplers     so a chave 16777216 (samplers fixos do shader postos uma vez); as outras ficam como estao
 #   ENSAIO=1 bash g15/medir/ab-cpu-quadro.sh     sem sudo: um arquivo de mentira e este proprio shell no lugar do WindowServer, so para testar o script
 set -euo pipefail; export LC_ALL=C   # ponto decimal: o Terminal em portugues escreve virgula
-R=$(cd "$(dirname "$0")/../.." && pwd); F=/Library/GPUBundles/nvmtl-xe/xe-live; P=/Library/GPUBundles/NVMTLDriverXe.bundle/Contents/MacOS/NVMTLDriverXe; BIT=$((2097152 + 4194304 + 8388608))
+R=$(cd "$(dirname "$0")/../.." && pwd); F=/Library/GPUBundles/nvmtl-xe/xe-live; P=/Library/GPUBundles/NVMTLDriverXe.bundle/Contents/MacOS/NVMTLDriverXe; BIT=$((2097152 + 4194304 + 8388608)); TEM=NVMTL_FREE_QUIET
+case "${1:-}" in '') ;; samplers) BIT=16777216; TEM=NVMTL_BIND_QUICK;; *) echo "nao conheco '$1'"; exit 1;; esac
 T=$(mktemp -d /tmp/ab-cpu.XXXXXX); U=${SUDO_USER:-$(id -un)}
 if [ -n "${ENSAIO:-}" ]; then cp "$F" "$T/xe-live"; F=$T/xe-live; ID=$$; app() { env "$@"; }
 else [ "$(id -u)" = 0 ] || { echo "rode com sudo"; exit 1; }
-  grep -aq NVMTL_FREE_QUIET "$P" || { echo "o plugin instalado nao tem a novidade: instale o pacote e reinicie"; exit 1; }
+  grep -aq "$TEM" "$P" || { echo "o plugin instalado nao tem a novidade: instale o pacote e reinicie"; exit 1; }
   ID=$(pgrep -x WindowServer); app() { launchctl asuser "$(id -u "$U")" sudo -u "$U" env "$@"; }; fi
 ANTES=$(cat "$F"); read -r N1 N2 <<<"$ANTES" || true; N2=${N2:-0}
 poe() { echo "$1" > "$F.novo"; chmod 644 "$F.novo"; mv -f "$F.novo" "$F"; }   # inteiro de uma vez
 trap 'poe "$ANTES"; rm -rf "$T"' EXIT; trap 'exit 130' INT TERM
 cp "$R/out/zoom-passos" "$T/z"; cp "$R/out/conta-processo" "$T/c"; chmod -R a+rX "$T"
-echo "xe-live: $ANTES"
+echo "xe-live: $ANTES | compara a chave $BIT"
 for m in "desligadas 0" "ligadas $BIT" "ligadas $BIT" "desligadas 0" "desligadas 0" "ligadas $BIT"; do set -- $m
   poe "$N1 $(( (N2 & ~BIT) | $2 ))"; sleep 1.3   # o arquivo tem hora em segundos inteiros
   a=$("$T/c" "$ID"); app CENA=texto RITMO=1 "$T/z" 1 2>"$T/erro" > "$T/r" || true; b=$("$T/c" "$ID")

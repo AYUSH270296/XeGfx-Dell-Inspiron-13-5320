@@ -91,7 +91,9 @@ To go back, take `nvrmgc6=1` out of the boot arguments and restart.
 XeGfx counts each start in NVRAM until the desktop has been up for three minutes, or until the Mac is shut down or restarted in order after about 10 seconds of desktop. A start that hung or lost power turns it off at the next one, which has no Metal (`stage 0 of 7`).
 If that one stays up for three minutes, XeGfx tries once more by itself; if the new try fails too, it stays off until you clear the counts and restart:
 
-`sudo nvram xegfx-boot-starts=%00 xeintelfb-starts=%00`
+`sudo nvram xegfx-boot-starts=%00; sudo nvram xeintelfb-starts=%00`
+
+One variable per command: given both at once, `nvram` writes only the first. On some Macs it also says `Error creating CFTypeRef for value IONVRAM-SYNCNOW-PROPERTY`; the value is written all the same, and `nvram xegfx-boot-starts` shows it.
 
 If macOS refuses the command, use **Reset NVRAM** in OpenCore. Do not leave these names in `NVRAM > Delete`: the counts would be cleared at every start, and nothing would turn XeGfx off after a start that hangs.
 

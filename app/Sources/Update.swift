@@ -110,7 +110,8 @@ func nvramByte(_ k: String) -> UInt8 {
     let e = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/options"); guard e != 0 else { return 0 }; defer { IOObjectRelease(e) }
     return (IORegistryEntryCreateCFProperty(e, k as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data)?.first ?? 0 }
 func driverKeptOff() -> Bool { keptOff(boot: nvramByte("xegfx-boot-starts"), panel: nvramByte("xeintelfb-starts")) }
-let turnOnScript = "/usr/sbin/nvram xegfx-boot-starts=%00 xeintelfb-starts=%00 2>&1"
+/// One variable per call, and read back: nvram writes the first of several, fails its own sync ("IONVRAM-SYNCNOW-PROPERTY") and leaves with 1, value written.
+let turnOnScript = "for v in xegfx-boot-starts xeintelfb-starts; do /usr/sbin/nvram $v=%00 2>/dev/null; case \"$(/usr/sbin/nvram $v 2>/dev/null)\" in *%00) ;; *) echo \"macOS did not take $v\"; exit 1;; esac; done"
 /// macOS asks for the password; the app never sees it.
 func asRoot(_ script: String, prompt: String) throws -> String {
     let p = Process(), o = Pipe(), e = Pipe()

@@ -150,6 +150,15 @@ let rp = try! planEFI(withMisc, EFIOptions(rescue: true), coresPresent: false), 
 t("rescue: two entries, menu shown, nothing else", (rr.value(forKeyPath: "Misc.Tools.Arguments") as? [String]) == ["off", "on"] && rr.value(forKeyPath: "Misc.Boot.ShowPicker") as? Bool == true && rp.args == ["a=1"] && rp.copyRescue)
 t("rescue: a second time changes nothing", (try! planEFI(rp.config, EFIOptions(rescue: true), coresPresent: false, rescuePresent: true)).changes.isEmpty)
 t("driver kept off", keptOff(boot: 0x81, panel: 0x82) && keptOff(boot: 0, panel: 0x82) && !keptOff(boot: 0x80, panel: 0) && !keptOff(boot: 0, panel: 0x81) && !keptOff(boot: 1, panel: 1))
+// the counts cleared: nvram here writes only the first variable of a call, and then leaves with 1
+let nt = NSTemporaryDirectory() + "xegfx-nvram-\(getpid())"; try? fm.createDirectory(atPath: nt, withIntermediateDirectories: true)
+try! "#!/bin/bash\nD='\(nt)'; case \"$1\" in *=*) n=${1%%=*}; [ -e \"$D/no\" ] || echo \"${1#*=}\" > \"$D/$n\"; exit 1;; *) [ -f \"$D/$1\" ] && printf '%s\\t%s\\n' \"$1\" \"$(cat \"$D/$1\")\";; esac\n".write(toFile: nt + "/nvram", atomically: true, encoding: .utf8)
+chmod(nt + "/nvram", 0o755)
+func turnOn() -> Int32 { for v in ["xegfx-boot-starts", "xeintelfb-starts"] { try! "%81\n".write(toFile: nt + "/" + v, atomically: true, encoding: .utf8) }
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", turnOnScript.replacingOccurrences(of: "/usr/sbin/nvram", with: nt + "/nvram")]; p.standardOutput = Pipe(); try! p.run(); p.waitUntilExit(); return p.terminationStatus }
+func counts() -> [String] { ["xegfx-boot-starts", "xeintelfb-starts"].map { (try? String(contentsOfFile: nt + "/" + $0, encoding: .utf8))?.trimmingCharacters(in: .newlines) ?? "" } }
+let on1 = turnOn(); t("turning the driver on again clears both counts", on1 == 0 && counts() == ["%00", "%00"])
+fm.createFile(atPath: nt + "/no", contents: nil); let on2 = turnOn(); t("turning it on says when NVRAM refused", on2 == 1 && counts() == ["%81", "%81"]); try? fm.removeItem(atPath: nt)
 // the mux
 let muxHere = "panel here, asked for here, error 0 | told 0, asked 6, online 1, handler 1 | switch X, points to 1, firmware mode 3, moved 0"
 let muxAway = "panel away, asked for the other GPU, error 0 | handler 1 | switch X, points to 2, firmware mode 3, moved 1"

@@ -20,7 +20,7 @@ cat > "$T/t.c" <<'C'
 static unsigned long long mem = 16ull << 30; static const char *args = "";
 unsigned long long xg_vm_x_memsize(void) { return mem; }
 int xg_vm_x_boot_flag(const char *n) { const char *a = strstr(args, n); return a && (a[strlen(n)] == 0 || a[strlen(n)] == ' '); }
-int xg_vm_guard, xg_vm_hold_block, xg_vm_chunk, xg_vm_stretch, xg_vm_dry, kpages; int xg_vm_kpages_set(int n) { kpages = n; return 0; } static _Atomic int cap = -1;
+int xg_vm_guard, xg_vm_hold_block, xg_vm_chunk, xg_vm_stretch, xg_vm_dry, kpages; int xg_vm_kpages_set(int n) { kpages = n; return 0; } int xg_vm_keep; int xg_vm_keep_set(int n) { xg_vm_keep = n; return 0; } static _Atomic int cap = -1;
 int xg_vm_pool_set(int mb) { if (mb < 0 || mb > 2048) return EINVAL; atomic_store(&cap, mb); return 0; }
 #include "real.c"
 #undef printf

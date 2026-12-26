@@ -83,6 +83,19 @@ extern int xg_vm_dry;
 /* debug.xegfx_vm_kpages (off by default; -xegfxvmkpages = 256): freed single pages of kernel memory kept for the next caller */
 extern int xg_vm_kpages;
 int xg_vm_kpages_set(int n);
+/* debug.xegfx_vm_keep (MB, off by default; -xegfxvmkeep = xg_vm_keep_auto_mb): freed chunks kept above the pool's size for
+ * the next picture, whoever makes it; those nobody needed for XG_VM_KEEP_S seconds go back to macOS */
+extern int xg_vm_keep;
+int xg_vm_keep_set(int mb);
+#define XG_VM_KEEP_S	10
+/* 1/32 of the memory, 128 to 1024 MB */
+static inline int
+xg_vm_keep_auto_mb(unsigned long long mem)
+{
+	unsigned long long mb = mem >> 25;
+
+	return (mb < 128 ? 128 : mb > 1024 ? 1024 : (int)mb);
+}
 struct vm_page;
 struct vm_object;
 struct vm_page *xg_vm_obj_stretch(struct vm_object *object, unsigned long pindex, unsigned long max, unsigned long *np);
@@ -123,7 +136,7 @@ int xg_vm_pool_hand(int mb);
 void xg_vm_pool_desktop(unsigned int w, unsigned int h);
 void xg_vm_pool_info(int *mb, unsigned long *clean, unsigned long *dirty);
 /* boot defaults: chunk 16 and pool 64 MB, both off with the boot-arg -xegfxnochunk (start stage 1);
- * -xegfxvmstretch turns xg_vm_stretch on; -xegfxvmdry xg_vm_dry; -xegfxvmkpages sets xg_vm_kpages; -xegfxnovmguard leaves xg_vm_guard off; -xegfxvmguard sizes the pool by the memory */
+ * -xegfxvmstretch turns xg_vm_stretch on; -xegfxvmdry xg_vm_dry; -xegfxvmkpages sets xg_vm_kpages; -xegfxvmkeep xg_vm_keep; -xegfxnovmguard leaves xg_vm_guard off; -xegfxvmguard sizes the pool by the memory */
 void xg_vm_defaults(void);
 int xg_vm_x_boot_flag(const char *name);
 

@@ -20,6 +20,7 @@ that are GPL-only, so the kext contains no GPL-only code (Legion I-097), and Lin
 | `src/i915/xg_vblank.c`, `xg_vblank.h` | new: pipe A vblank interrupt for XeGfxIntelFB | MIT |
 | `src/i915/xg_i915_pm.c`, `xg_pm.h` | written for this fork: the GPU down and up around a system sleep, in the order of i915's own suspend and resume, through i915's functions | MIT |
 | `src/i915/intel_runtime_pm.c` | drm-kmod `drivers/gpu/drm/i915/intel_runtime_pm.c` with one change: its get and put also go through `xg_pm.h`, so that they wait while the GPU is down | MIT, as the i915 file |
+| `src/i915/intel_gt_clock_utils.c` | drm-kmod `drivers/gpu/drm/i915/gt/intel_gt_clock_utils.c` with its own headers written as `gt/` and one change: clocks to ns and ns to clocks no longer overflow 64 bits on the way | MIT, as the i915 file |
 | `src/i915/intel_display_device.c` | drm-kmod `drivers/gpu/drm/i915/display/intel_display_device.c` with its own headers written as `display/` and one addition: the tunable `compat.linuxkpi.i915_xegfx_no_display` (default 1) sends the probe down i915's no-display path, because `disable_display` still sets up every connector (Legion N-223) | MIT, as the i915 file |
 | `src/drm/drm_syncobj.c` | drm-kmod `drivers/gpu/drm/drm_syncobj.c` with one addition: a binary wait answers in its unused `pad` word whether every fence signalled without an error | MIT |
 | `src/drm/xg_drm_nohelpers.c` | written for this fork: HDCP and writeback helpers answering "not supported" (drm-kmod's are GPL-only and excluded) | MIT |

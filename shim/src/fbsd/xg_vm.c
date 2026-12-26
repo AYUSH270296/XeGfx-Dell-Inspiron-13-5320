@@ -61,6 +61,7 @@ int xg_vm_chunk;			/* debug.xegfx_vm_chunk: pages per object page chunk, 0 = off
 int xg_vm_hold_block = 1;	/* debug.xegfx_hold_block: user pages held in blocks (xg_hold.h); 0 = one by one */
 int xg_vm_dry;			/* debug.xegfx_vm_dry: 1 = the pool is empty: zero a freed chunk or wait a moment for a new one; 0 = single pages at once */
 int xg_vm_kpages;		/* debug.xegfx_vm_kpages: freed single pages of kernel memory kept for the next caller (0 = none) */
+int xg_vm_keep;			/* debug.xegfx_vm_keep: MB of freed chunks kept above the pool's size (0 = none) */
 int xg_vm_stretch;		/* debug.xegfx_vm_stretch: 1 = the pages of an object in stretches (xg_stretch.h); 0 = one by one */
 int xg_vm_guard;			/* debug.xegfx_vm_guard: 1 (set at start) = no contiguous search in the caller, earlier refill */
 
@@ -1010,6 +1011,62 @@ xg_pool_cap_runs(void)
 	return (xg_pool_c < 2 ? 0 : ((u_long)xg_pool_mb << 20) / ptoa(xg_pool_c));
 }
 
+/*
+ * debug.xegfx_vm_keep (MB, 0 = off, the default): programs that make and drop pictures all the time (text recognition, a
+ * window that changes size) gave every chunk over the cap back to IOKit and asked for it again at once; with memory nearly
+ * full that was up to 2 s in one execbuf (G15, 2026-12-26, five Vision programs: 108 GB made and dropped in 15 minutes).
+ * So up to this much stays above the cap. Every XG_VM_KEEP_S seconds, and only while there is something above the cap, the
+ * chunks that nobody needed since the last look go back. The thread never makes chunks for this part. xg_pool_mtx covers all.
+ */
+static struct callout xg_pool_look;
+static bool xg_pool_looking;	/* the look is armed */
+static bool xg_pool_due;	/* its time has come: the thread does it */
+static u_long xg_pool_least;	/* fewest chunks in the pool since the last look */
+static u_long xg_pool_give;	/* chunks still to give back */
+
+static u_long
+xg_pool_keep_runs(void)
+{
+	return (xg_pool_c < 2 ? 0 : ((u_long)atomic_load_int(&xg_vm_keep) << 20) / ptoa(xg_pool_c));
+}
+
+static void
+xg_vm_pool_tick(void *arg __unused)
+{
+	mtx_lock(&xg_pool_mtx);
+	xg_pool_due = true;
+	mtx_unlock(&xg_pool_mtx);
+	taskqueue_enqueue(xg_pool_tq, &xg_pool_task);
+}
+
+/* pool locked: arms the look when something is above the cap */
+static void
+xg_vm_pool_watch(void)
+{
+	u_long n = xg_pool_nclean + xg_pool_ndirty;
+
+	if (xg_pool_looking || n <= xg_pool_cap_runs())
+		return;
+	xg_pool_looking = true;
+	xg_pool_least = n;
+	callout_reset_sbt(&xg_pool_look, XG_VM_KEEP_S * SBT_1S, SBT_1S, xg_vm_pool_tick, NULL, 0);
+}
+
+/* pool locked, on the thread: what was above the cap all the time since the last look goes back */
+static void
+xg_vm_pool_looked(void)
+{
+	u_long n = xg_pool_nclean + xg_pool_ndirty, cap = xg_pool_cap_runs(), idle = xg_pool_least < n ? xg_pool_least : n;
+
+	xg_pool_due = false;
+	xg_pool_give = idle > cap ? idle - cap : 0;
+	xg_pool_looking = false;
+	if (n - xg_pool_give > cap) {
+		xg_vm_pool_watch();
+		xg_pool_least = n - xg_pool_give;
+	}
+}
+
 static bool
 xg_vm_pool_put(struct xg_vm_run *r)
 {
@@ -1018,10 +1075,12 @@ xg_vm_pool_put(struct xg_vm_run *r)
 	if (atomic_load_acq_int(&xg_pool_state) != 2 || r->kind != XG_RUN_PAGES || r->npages < 2)
 		return (false);
 	mtx_lock(&xg_pool_mtx);
-	if (xg_pool_mb > 0 && r->npages == (u_long)xg_pool_c && xg_pool_nclean + xg_pool_ndirty < xg_pool_cap_runs()) {
+	if (xg_pool_mb > 0 && r->npages == (u_long)xg_pool_c && xg_pool_nclean + xg_pool_ndirty <
+	    xg_pool_cap_runs() + xg_pool_keep_runs()) {
 		r->pnext = xg_pool_dirty;
 		xg_pool_dirty = r;
 		xg_pool_ndirty++;
+		xg_vm_pool_watch();
 		kept = true;
 	}
 	mtx_unlock(&xg_pool_mtx);
@@ -1047,11 +1106,14 @@ xg_vm_pool_take(int c, vm_memattr_t ma)
 		if ((r = xg_pool_clean) != NULL) {
 			xg_pool_clean = r->pnext;
 			xg_pool_nclean--;
-		} else if (atomic_load_int(&xg_vm_dry) != 0 && (r = xg_pool_dirty) != NULL) {
+		} else if ((atomic_load_int(&xg_vm_dry) != 0 || atomic_load_int(&xg_vm_keep) != 0) &&
+		    (r = xg_pool_dirty) != NULL) {
 			xg_pool_dirty = r->pnext;	/* 6 us to zero it here; 16 single pages cost about 190 */
 			xg_pool_ndirty--;
 			dirty = true;
 		}
+		if (xg_pool_nclean + xg_pool_ndirty < xg_pool_least)
+			xg_pool_least = xg_pool_nclean + xg_pool_ndirty;
 		low = xg_pool_nclean < xg_vm_pool_low(xg_pool_cap_runs(), atomic_load_int(&xg_vm_guard));
 	}
 	mtx_unlock(&xg_pool_mtx);
@@ -1116,8 +1178,15 @@ xg_vm_pool_work(void *arg __unused, int pending __unused)
 		unsigned long long xt;
 
 		mtx_lock(&xg_pool_mtx);
-		if (c != xg_pool_c || c < 2 || xg_pool_nclean + xg_pool_ndirty > xg_pool_cap_runs()) {
-			/* other chunk size, chunks off, or over the cap: drop runs until it fits */
+		if (xg_pool_due)
+			xg_vm_pool_looked();
+		if (xg_pool_give > 0 && xg_pool_nclean + xg_pool_ndirty <= xg_pool_cap_runs())
+			xg_pool_give = 0;	/* needed after all */
+		if (c != xg_pool_c || c < 2 || xg_pool_give > 0 ||
+		    xg_pool_nclean + xg_pool_ndirty > xg_pool_cap_runs() + xg_pool_keep_runs()) {
+			/* other chunk size, chunks off, over the limit or idle above the cap: drop runs until it fits */
+			if (xg_pool_give > 0)
+				xg_pool_give--;
 			if ((drop = xg_pool_clean) != NULL) {
 				xg_pool_clean = drop->pnext;
 				xg_pool_nclean--;
@@ -1169,6 +1238,7 @@ xg_vm_pool_set(int mb)
 	xg_vm_init();
 	if (atomic_cmpset_int(&xg_pool_state, 0, 1)) {
 		mtx_init(&xg_pool_mtx, "xgvmpool", NULL, MTX_DEF);
+		callout_init(&xg_pool_look, 1);
 		TASK_INIT(&xg_pool_task, 0, xg_vm_pool_work, NULL);
 		xg_pool_tq = taskqueue_create("xgvm pool", M_WAITOK, taskqueue_thread_enqueue, &xg_pool_tq);
 		if (xg_pool_tq == NULL || taskqueue_start_threads(&xg_pool_tq, 1, PWAIT, "xgvm pool") != 0) {
@@ -1185,6 +1255,17 @@ xg_vm_pool_set(int mb)
 	xg_pool_mb = mb;
 	mtx_unlock(&xg_pool_mtx);
 	taskqueue_enqueue(xg_pool_tq, &xg_pool_task);
+	return (0);
+}
+
+int
+xg_vm_keep_set(int mb)
+{
+	if (mb < 0 || mb > 2048)
+		return (EINVAL);
+	atomic_store_rel_int(&xg_vm_keep, mb);
+	if (atomic_load_acq_int(&xg_pool_state) == 2)
+		taskqueue_enqueue(xg_pool_tq, &xg_pool_task);	/* a lower limit: the thread drops the rest */
 	return (0);
 }
 
@@ -1254,6 +1335,10 @@ xg_vm_defaults(void)
 	if (xg_vm_x_boot_flag("-xegfxvmkpages")) {
 		(void)xg_vm_kpages_set(256);
 		printf("xegfx: vm: -xegfxvmkpages: up to 256 freed kernel pages kept\n");
+	}
+	if (xg_vm_x_boot_flag("-xegfxvmkeep")) {
+		(void)xg_vm_keep_set(xg_vm_keep_auto_mb(xg_vm_x_memsize()));
+		printf("xegfx: vm: -xegfxvmkeep: up to %d MB of freed pages kept for the next picture\n", xg_vm_keep);
 	}
 	if (xg_vm_x_boot_flag("-xegfxnochunk")) {
 		printf("xegfx: vm: -xegfxnochunk: one IOKit allocation per object page, no pool\n");

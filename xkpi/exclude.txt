@@ -23,4 +23,5 @@ i915_vma.c                    # MIT; replaced by src/i915/ (per-step wall time o
 linux_idr.c                   # FreeBSD BSD-2; replaced by src/lkpi/linux_idr.c (idr_preload allocates with preemption on; idr_remove returns NULL for a free id)
 drm_syncobj.c                 # MIT; replaced by src/drm/ (a wait says whether its fences carry an error, in the unused pad word)
 i915_gem_shmem.c              # MIT; replaced by src/i915/ with Linux fafc6928a062 (sg table freed when the second chunk of pages fails)
+intel_gt_clock_utils.c        # MIT; replaced by src/i915/ (GT clocks to ns and back without a 64-bit overflow after 960.8 s)
 intel_runtime_pm.c            # MIT; replaced by src/i915/ (a runtime reference waits while the GPU is down for a sleep, src/i915/xg_i915_pm.c)

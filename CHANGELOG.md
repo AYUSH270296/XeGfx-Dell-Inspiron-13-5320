@@ -67,6 +67,11 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   96 MB at 3200x1800, 128 MB at 3840x2160, never more than 1/64 of the memory (or 64 MB), and it shrinks again with a smaller desktop.
   On the G15 at 3840x2160, with the size set by hand to 128 MB: the first submission over four new full-screen textures took 35.7 ms instead of 51.8, over three 24.6 instead of 31.3; with one or two about the same.
   A size written to `debug.xegfx_vm_pool` stays until the next boot (`-1` follows the desktop again); `-xegfxfixedpool` keeps 64 MB.
+- **A switch, off, that keeps the memory of dropped pictures for the next ones** (boot-arg `-xegfxvmkeep`, 1/32 of the memory, or `sudo sysctl debug.xegfx_vm_keep=<MB>`). Under five text-recognition programs at once
+  the desktop stayed at 120 frames a second, but a program that made a new picture could wait up to 2.1 s for its memory: everything dropped went back to macOS and was asked for again. Now it stays, zeroed before each use,
+  and what nobody needed for about 10 s goes back. Tested outside the kernel only (7,216 requests to the system became 132 in the same work); not yet run on a Mac.
+- **The GPU use no longer stops at 0 % after 16 minutes of work.** A sum overflowed at 960.8 s of busy time and `debug.xegfx_busy` stayed there until the next start, so the menu bar of XeGfx Setup showed an idle GPU.
+  Seen on the test laptop; the new sum is checked for a year of busy time, and has not run on a Mac yet.
 - **A switch, off, for the list of a new picture's pages** (boot-arg `-xegfxvmkpages`, or `sudo sysctl debug.xegfx_vm_kpages=256`). The driver writes that list in pieces of 4 KB, 64 of them for a picture of 3840x2160, and trims it
   right after. Each piece was a whole IOKit allocation: on the G15 the list took 1.7 ms to make and 2.2 ms to trim, of the 9.6 ms the pages of such a picture cost. With the switch up to 256 freed pieces (1 MB) wait for the next picture.
   Tested outside the kernel with the driver's own code, six threads, three sanitizers and seven deliberate mistakes that the test catches. On the G15 (first submission with a new picture, two runs, four passes each): one of 1920x1080 3.0 -> 2.7 ms, one of 3840x2160 9.4 -> 7.5 ms; together with `-xegfxvmstretch` and `-xegfxvmdry` 2.2 and 5.9 ms. Four of 3840x2160 at once do not change (40 ms, 36 to 46).

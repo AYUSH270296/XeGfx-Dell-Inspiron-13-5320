@@ -20,6 +20,12 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 2) { q0 = sc("debug.xeaccel_iop
 DispatchQueue.main.asyncAfter(deadline: .now() + 13) {
   let d = CACurrentMediaTime() - t0
   let iv = zip(v.t.dropFirst(), v.t).map { ($0 - $1) * 1000 }.sorted()
-  print(String(format: "display link %.1f/s, quadros XeGfx %.1f/s, intervalo mediano %.2f ms, p95 %.2f ms", Double(v.n - n0) / d, Double(sc("debug.xeaccel_iop_ok") - q0) / d, iv[iv.count / 2], iv[iv.count * 95 / 100]))
+  print(String(format: "display link %.1f/s, quadros XeGfx %.1f/s, intervalo mediano %.2f ms, p95 %.2f ms, p99 %.2f, pior %.1f, acima de 25 ms: %d de %d", Double(v.n - n0) / d, Double(sc("debug.xeaccel_iop_ok") - q0) / d, iv[iv.count / 2], iv[iv.count * 95 / 100], iv[iv.count * 99 / 100], iv.last!, iv.filter { $0 > 25 }.count, iv.count))
+  let vs = vaos.sorted { $0.0 > $1.0 }; if !vs.isEmpty { print(String(format: "na tela: %d quadros, p99 %.1f ms, acima de 25 ms: %d, acima de 50: %d | piores: ", vs.count, vs[vs.count / 100].0, vs.filter { $0.0 > 25 }.count, vs.filter { $0.0 > 50 }.count) + vs.prefix(5).map { String(format: "%.0f ms as %@", $0.0, $0.1) }.joined(separator: ", ")) }
   exit(0) }
+// os quadros que o XeGfx pos na tela, vistos a cada 0,4 ms: o maior vao e a hora dele (a mesa parada de verdade)
+nonisolated(unsafe) var vaos: [(Double, String)] = []
+Thread { var u = sc("debug.xeaccel_iop_ok"), t = CACurrentMediaTime(); let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"; Thread.sleep(forTimeInterval: 2)
+  u = sc("debug.xeaccel_iop_ok"); t = CACurrentMediaTime()
+  while CACurrentMediaTime() - t < 5 { let v = sc("debug.xeaccel_iop_ok"); if v != u { let n = CACurrentMediaTime(); vaos.append(((n - t) * 1000, f.string(from: Date()))); u = v; t = n }; usleep(400) } }.start()
 a.run()

@@ -4,7 +4,7 @@
 # Conta instrucoes, que quase nao variam com o relogio do processador. O xe-live volta ao que era no fim, mesmo com Ctrl+C. ~1 minuto; nao mexa no Mac.
 #   sudo bash g15/medir/ab-cpu-quadro.sh
 #   ENSAIO=1 bash g15/medir/ab-cpu-quadro.sh     sem sudo: um arquivo de mentira e este proprio shell no lugar do WindowServer, so para testar o script
-set -euo pipefail
+set -euo pipefail; export LC_ALL=C   # ponto decimal: o Terminal em portugues escreve virgula
 R=$(cd "$(dirname "$0")/../.." && pwd); F=/Library/GPUBundles/nvmtl-xe/xe-live; P=/Library/GPUBundles/NVMTLDriverXe.bundle/Contents/MacOS/NVMTLDriverXe; BIT=$((2097152 + 4194304 + 8388608))
 T=$(mktemp -d /tmp/ab-cpu.XXXXXX); U=${SUDO_USER:-$(id -un)}
 if [ -n "${ENSAIO:-}" ]; then cp "$F" "$T/xe-live"; F=$T/xe-live; ID=$$; app() { env "$@"; }

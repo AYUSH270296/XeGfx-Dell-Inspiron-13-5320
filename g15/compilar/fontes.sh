@@ -29,13 +29,14 @@ git -C "$S/xe-userland/mesa" apply --include='src/drm-shim/drm_shim_darwin.c' "$
 # fila de video do ANV ligada por padrao (o decodificador do VideoToolbox, video/)
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-video-decode-default.patch"
 git -C "$S/xe-userland/drm" apply "$R/package/patches/libdrm-on-b97cbde.patch"
-# sandbox de app (QuickTime, Safari): libdrm acha os nos sem listar /dev/dri e, se abrir o no for negado, abre pelo XGDR (seletor 5); a Mesa fecha pelo libdrm
+# sandbox de app (QuickTime, Safari): libdrm acha os nos sem listar /dev/dri e, se abrir o no for negado, abre pelo XGDR (seletor 5); a Mesa fecha pelo libdrm (ja no mesa-on-bffd919.patch)
 git -C "$S/xe-userland/drm" apply "$R/package/patches/libdrm-dri-sandbox.patch"
-git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-drm-close-sandbox.patch"
 # AV1: cada referencia com o proprio tamanho (escala entre camadas espaciais / troca de resolucao sem quadro-chave)
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-av1-reference-scaling.patch"
 # a tabela de estados sem arquivo temporario: a sandbox da GPU do Chromium nega o arquivo (issue 3)
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-state-table-sandbox.patch"
+# prioridade de cada fila do Metal e pontos de troca entre as passagens
+git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-priority-preemption.patch"
 # cada envio lista so a memoria que o plugin diz usar (xegfx_anv_submit_list)
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-submit-list.patch"
 # tabelas de constantes lidas em bloco (intel_nir_merge_constant_tables); so com XEGFX_CONST_TABLES=1, que o plugin poe
@@ -48,4 +49,6 @@ git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-wait-report.patch"
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-fixes-20261224.patch"
 # memoria importada que espera para morrer sai da lista dos envios seguintes (issue 21)
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-memory-unlist.patch"
+# barreiras que deixam em paz o cache de instrucoes e a tabela AUX; so com XEGFX_LIGHT_BARRIERS=1, que o plugin poe
+git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-light-barriers.patch"
 echo FIM

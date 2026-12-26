@@ -41,18 +41,19 @@ gc6_look() {
     yes) gc6_yes "de pe" "$st";;
   esac
 }
-# SIGTERM: the Mac shuts down or restarts in order, with the desktop up for 30 s by then and the GPU not lost.
+# SIGTERM: the Mac shuts down or restarts in order, with the desktop up for 10 s by then and the GPU not lost.
 gc6_bye() {
-  [ -n "$GC6" ] && [ -n "$gc6_ws" ] && [ $((SECONDS - gc6_since)) -ge 30 ] || return 0
+  [ -n "$GC6" ] && [ -n "$gc6_ws" ] && [ $((SECONDS - gc6_since)) -ge 10 ] || return 0
   local st; st=$(gc6_status); [ -n "$st" ] || return 0
   case "$(gc6_value "$st" HeldOff) $(gc6_value "$st" State)" in Yes*|*" lost") ;; *) gc6_yes "desligamento em ordem" "$st";; esac
 }
-# The same for XeGfx's own counts: a Mac restarted in order, that drew its desktop for 30 s with the GPU well, did start. Without this a quick
-# restart counted as a failed start, and the next one came up without Metal (issues 17 and 26). The desktop may go a moment before SIGTERM.
+# The same for XeGfx's own counts: a Mac restarted in order, that drew its desktop in two looks (some 10 s) with the GPU well, did start. Without
+# this a quick restart counted as a failed start, and the next one came up without Metal (issues 17 and 26). It was six looks: a restart 15 s after
+# the desktop was not confirmed on the G15 (26/12), and a Mac that hung does not shut down in order. The desktop may go a moment before SIGTERM.
 # The display has a count of its own, which its kext clears after 120 s: two quick restarts left it at 2, and the third start had no display driver.
 xe_good=
 xe_bye() {
-  [ -n "$xe_good" ] && [ $((SECONDS - xe_good)) -le 60 ] || return 0
+  [ -n "$xe_good" ] && [ $((SECONDS - xe_good)) -le 60 ] || { diz "desligamento em ordem, mas sem a area de trabalho por tempo bastante: a contagem fica como estava"; return 0; }
   local v z= r=
   for v in xegfx-boot-starts xeintelfb-starts; do
     case "$(nvram "$v" 2>/dev/null | awk -F'\t' '{print $2}')" in ''|%00) ;; *) nvram "$v=%00" 2>/dev/null
@@ -86,7 +87,7 @@ for i in $(seq 1 720); do
   dmesg > "$D/dmesg.n" 2>/dev/null && mv -f "$D/dmesg.n" "$D/dmesg.txt"
   if [ -n "$NAT" ]; then
     if [ -n "$ws" ] && [ "$ws" = "$ws0" ] && [ "${q:-0}" -ge 60 ] && [ "${ruim:-0}" = 0 ]; then bons=$((bons+1)); else bons=0; fi
-    [ "$bons" -lt 6 ] || xe_good=$SECONDS; [ "${ruim:-0}" = 0 ] || xe_good=
+    [ "$bons" -lt 2 ] || xe_good=$SECONDS; [ "${ruim:-0}" = 0 ] || xe_good=
     # zero e -s, nunca -d: apagar nao chega a NVRAM sem um desligamento limpo (N-283), e depois de um corte seco o boot seguinte subiria sem Metal
     [ "$bons" = 36 ] && { nvram xegfx-boot-starts=%00 2>/dev/null; nvram -s 2>/dev/null; diz "$(xe_said "$(nvram xegfx-boot-starts 2>/dev/null | awk -F'\t' '{print $2}')")"
       # modo medida: sem as sondas a cada 5 s (dmesg, logs, sync) depois de confirmar o boot

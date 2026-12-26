@@ -30,7 +30,8 @@ for a in "nvrmgc6=1" "-xegfxteste xegfxboot=1 nvrmgc6=1" "nvrmgc6=2"; do
   t "hangs when it goes in late" never "$a" %01 690 < <(awake; st 700 gc6 1 0)
   t "never went in, shut down in order" 600-660 "$a" %01 1500 term=600 < <(awake)
   t "restarted in order a minute after the desktop" 70-80 "$a" %01 1500 term=70 < <(asleep)
-  t "restarted in order before the desktop is there" never "$a" %01 1500 term=20 < <(awake)
+  t "restarted in order before the desktop is there" never "$a" %01 1500 term=15 < <(awake)
+  t "restarted in order 15 s after WindowServer" 25-32 "$a" %01 1500 term=25 < <(awake)
   t "shut down in order with the desktop gone" never "$a" %01 1500 gone=400 term=470 < <(awake)
   t "shut down in order with the GPU lost" never "$a" %01 1500 term=600 < <(lost)
   t "shut down in order, held off" never "$a" %01 1500 term=600 < <(held)
@@ -64,7 +65,8 @@ xone() { local name=$1 want=$2 got ok=; echo 0 > "$W/now"; echo "-xegfxteste xeg
 x() { N=$((N + 1)); export W=$T/$(printf %03d $N); mkdir "$W"; xone "$@" > "$W/said" 2>&1 & }
 x "three minutes of desktop" 190-215 %01 250
 x "restarted in order a minute after the start" 60-70 %01 250 term=60
-x "restarted in order before 30 s of desktop" never %01 250 term=30
+x "restarted in order after one look at the desktop" never %01 250 term=17
+x "restarted in order 15 s after the desktop, as on the G15" 25-32 %01 250 term=25
 x "the desktop goes just before the restart" 65-75 %01 250 gone=60 term=68
 x "the desktop gone for more than a minute" never %01 250 gone=60 term=140
 x "hangs, or loses power, after a minute" never %01 65
@@ -81,7 +83,8 @@ x "display: a quick restart clears both" 60-70 %01 250 term=60 pcount=%01 "panel
 x "display: also when the other one is clear" never %00 250 term=60 pcount=%01 "panel=%00 1"
 x "display: the retry it had used too" 60-70 %01 250 term=60 pcount=%81 "panel=%00 1"
 x "display: clear already" 60-70 %01 250 term=60 pcount=%00 "panel=%00 0"
-x "display: before 30 s of desktop it stays" never %01 250 term=30 pcount=%01 "panel=%01 0"
+x "display: after one look at the desktop it stays" never %01 250 term=17 pcount=%01 "panel=%01 0"
+x "display: 15 s after the desktop" 25-32 %01 250 term=25 pcount=%01 "panel=%00 1"
 x "display: it stays when the Mac hangs" never %01 65 pcount=%01 "panel=%01 0"
 x "display: it stays when the GPU hung" never %01 250 hang=70 term=80 pcount=%01 "panel=%01 0"
 # in real time: a shutdown does not wait for the pause between two looks

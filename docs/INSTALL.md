@@ -88,7 +88,7 @@ To go back, take `nvrmgc6=1` out of the boot arguments and restart.
 
 ## If XeGfx stops starting by itself
 
-XeGfx counts each start in NVRAM until the desktop has been up for three minutes, or until the Mac is shut down or restarted in order after 30 seconds of desktop. A start that hung or lost power turns it off at the next one, which has no Metal (`stage 0 of 7`).
+XeGfx counts each start in NVRAM until the desktop has been up for three minutes, or until the Mac is shut down or restarted in order after about 10 seconds of desktop. A start that hung or lost power turns it off at the next one, which has no Metal (`stage 0 of 7`).
 If that one stays up for three minutes, XeGfx tries once more by itself; if the new try fails too, it stays off until you clear the counts and restart:
 
 `sudo nvram xegfx-boot-starts=%00 xeintelfb-starts=%00`

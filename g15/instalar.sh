@@ -29,6 +29,15 @@ raiz() { [ "$(id -u)" = 0 ] || { echo "rode com sudo"; exit 1; }; }
 # numa mesma execucao a mesma peca pode sair duas vezes (instalar que falha e desfaz): a segunda ganha outro nome
 tira() { local i d n; for i in "$@"; do [ -e "$i" ] || continue; d=$FORA/$(basename "$i"); n=1; while [ -e "$d" ]; do n=$((n + 1)); d=$FORA/$(basename "$i").$n; done
   mkdir -p "$FORA" && mv "$i" "$d" || { echo "nao consegui tirar $i"; return 1; }; done; }
+# O que instalar, plugin e voltar trocam. Se um passo falha, tudo volta ao que era antes desta execucao: a primeira saida de cada peca vai para
+# $FORA com o nome dela, e a colecao em uso so e trocada no fim, com a nova pronta.
+pecas() { local k; for k in $VELHOS $KX; do echo "$EXT/$k.kext"; done; printf '%s\n' "$GB/NVMTLDriverXe.bundle" "$GB/nvmtl-xe" "$GB/nvmtl-xe-allow.txt" "$LD" "$BASE/VERSAO"; }
+antes() { local i; HAVIA=" "; while IFS= read -r i; do [ ! -e "$i" ] || HAVIA="$HAVIA$(basename "$i") "; done < <(pecas); }
+repoe() { local i n r=0; rm -f "$KC.g15-new"
+  while IFS= read -r i; do n=$(basename "$i")
+    case "$HAVIA" in *" $n "*) [ -e "$FORA/$n" ] || continue; [ ! -e "$i" ] || tira "$i" || { r=1; continue; }   # sem copia em $FORA, a peca nao saiu do lugar
+        mv "$FORA/$n" "$i" || { echo "NAO consegui repor $i: esta em $FORA/$n"; r=1; };;
+      *) tira "$i" || r=1;; esac; done < <(pecas); sync; return $r; }
 lista() { kmutil inspect -a x86_64 -A "$1" 2>/dev/null | awk -F'\t' '$1 ~ /^[A-Za-z]+\.[A-Za-z0-9.-]+$/ {print $1}' | sort -u; }
 # kexts da colecao em uso que moram fora de /Library/Extensions (ex.: RemoteVirtualInterface.kext, da Apple, em /Library/Apple): o kmutil
 # so le a pasta que recebe, entao estes vao um a um (issue 5)
@@ -66,11 +75,13 @@ estado() {
 }
 voltar() {
   [ -f "$BK/AuxiliaryKernelExtensions.kc" ] || { echo "sem backup em $BK: nada a desfazer"; exit 1; }
-  local k; for k in $KX; do tira "$EXT/$k.kext"; done
+  antes; local k; for k in $KX; do tira "$EXT/$k.kext"; done
   tira "$GB/NVMTLDriverXe.bundle" "$GB/nvmtl-xe" "$GB/nvmtl-xe-allow.txt" "$LD" "$BASE/VERSAO"
   for k in $VELHOS; do [ -d "$BK/$k.kext" ] && [ ! -d "$EXT/$k.kext" ] && ditto "$BK/$k.kext" "$EXT/$k.kext"; done
-  # no sistema rodando, refaz (kexts do dia a dia podem ter mudado desde o backup); no Recovery, repoe a copia
-  if [ -z "$RAIZ" ] && monta "$EXT" sem "$KC.g15-new"; then mv -f "$KC.g15-new" "$KC"; echo "colecao refeita sem o XeGfx"
+  # no sistema rodando, refaz (kexts do dia a dia podem ter mudado desde o backup, que pode ser de meses atras); no Recovery, repoe a copia
+  if [ -z "$RAIZ" ]; then
+    monta "$EXT" sem "$KC.g15-new" && mv -f "$KC.g15-new" "$KC" || { repoe && echo "A colecao sem o XeGfx nao saiu (motivo acima): ele continua instalado, como antes."; exit 1; }
+    echo "colecao refeita sem o XeGfx"
   else cp -p "$BK/AuxiliaryKernelExtensions.kc" "$KC.g15-new" && mv -f "$KC.g15-new" "$KC" && echo "colecao do backup reposta" || { echo "ERRO ao repor a colecao"; exit 1; }; fi
   mkdir -p "$FORA"; mv "$BK" "$FORA/backup-usado"; sync
   [ -z "$RAIZ" ] && { nvram -d xegfx-boot-starts; nvram -d 7C436110-AB2A-4BBB-A880-FE41995C9F82:xeintelfb-starts; } 2>/dev/null
@@ -123,7 +134,12 @@ mux() {
 }
 mux_desfaz() { echo "$1: desfazendo"; mux_repoe "$2" && tira "$2" && echo "ficaram os kexts do NullMoth de antes; a colecao em uso nao foi trocada" || echo "NAO consegui repor: rode mux-voltar antes de reiniciar"; }
 mux_voltar() {
+  local k
   [ -d "$NG/NVRM.kext" ] && [ -d "$NG/NVRMFB.kext" ] || { echo "sem copia em $NG: nada a desfazer"; exit 1; }
+  # nenhum dos dois e nosso, nem o da copia: o NullMoth foi atualizado depois, e a copia poria kexts velhos junto do NVAccel novo
+  if ! grep -q nvrmmux "$EXT/NVRM.kext/Contents/MacOS/NVRM" 2>/dev/null && ! grep -q nvfbmuxpanel "$EXT/NVRMFB.kext/Contents/MacOS/NVRMFB" 2>/dev/null; then
+    for k in $NK; do [ -d "$EXT/$k.kext" ] && [ "$(uuid "$EXT/$k.kext/Contents/MacOS/$k")" != "$(uuid "$NG/$k.kext/Contents/MacOS/$k")" ] || continue
+      echo "os kexts do mux ja nao estao instalados: o NullMoth foi atualizado depois deles. Nada foi trocado; a copia antiga continua em $NG"; exit 1; done; fi
   mux_repoe "$NG" || { echo "ERRO ao repor os kexts; a copia continua em $NG"; exit 1; }
   if [ -z "$RAIZ" ] && monta "$EXT" com "$KC.g15-new"; then mv -f "$KC.g15-new" "$KC"; tira "$NG"; echo "NullMoth de antes reposto. Reinicie."
   else cp -p "$NG/$(basename "$KC")" "$KC.g15-new" && mv -f "$KC.g15-new" "$KC" || { echo "ERRO ao repor a colecao; a copia continua em $NG"; exit 1; }
@@ -136,7 +152,7 @@ assina_itens() {
 }
 poe_userland() {
   local vivo=; [ -f "$GB/nvmtl-xe/xe-live" ] && vivo=$(cat "$GB/nvmtl-xe/xe-live"); local vd=; [ -f "$GB/nvmtl-xe/video-direct" ] && vd=1; local ml=; [ -f "$GB/nvmtl-xe/ml-on-intel" ] && ml=1   # as chaves ligadas continuam depois de atualizar
-  tira "$GB/NVMTLDriverXe.bundle" "$GB/nvmtl-xe" || return 1
+  tira "$GB/NVMTLDriverXe.bundle" "$GB/nvmtl-xe" "$GB/nvmtl-xe-allow.txt" "$BASE/VERSAO" || return 1
   ditto "$PACOTE/NVMTLDriverXe.bundle" "$GB/NVMTLDriverXe.bundle" && ditto "$PACOTE/nvmtl-xe" "$GB/nvmtl-xe" || return 1
   echo '!*' > "$GB/nvmtl-xe-allow.txt"; chmod 644 "$GB/nvmtl-xe-allow.txt"
   chown -R root:wheel "$GB/nvmtl-xe"; chmod -R go-w,a+rX "$GB/nvmtl-xe"
@@ -166,19 +182,21 @@ case "$ACAO" in
       echo "atualizando o XeGfx em uso: a versao nova entra no proximo boot"
     fi
     mkdir -p "$BASE"
-    if [ ! -f "$BK/AuxiliaryKernelExtensions.kc" ]; then
+    BKNOVO=; if [ ! -f "$BK/AuxiliaryKernelExtensions.kc" ]; then
       tira "$BK" "$BK.novo"; mkdir -p "$BK.novo"
       cp -p "$KC" "$BK.novo/" && cmp -s "$KC" "$BK.novo/AuxiliaryKernelExtensions.kc" || { echo "backup falhou"; exit 1; }
       for k in $VELHOS; do [ ! -d "$EXT/$k.kext" ] || ditto "$EXT/$k.kext" "$BK.novo/$k.kext" || { echo "backup do $k falhou"; exit 1; }; done
-      mv "$BK.novo" "$BK"
+      mv "$BK.novo" "$BK" || exit 1; BKNOVO=1
     fi
     install -m 755 -o root -g wheel "$A/instalar.sh" "$BASE/" || exit 1   # o voltar, antes de mexer em algo
-    falha() { echo "$1: desfazendo"; voltar; exit 1; }
+    antes
+    falha() { echo "$1: desfazendo"; [ -z "$BKNOVO" ] || tira "$BK"
+      repoe && case "$HAVIA" in *" XeGfx.kext "*) echo "Ficou a versao que estava instalada; a colecao em uso nao foi trocada.";; *) echo "Nada foi instalado; a colecao em uso nao foi trocada.";; esac; exit 1; }
     for k in $VELHOS $KX; do tira "$EXT/$k.kext" || falha "retirada do $k"; done
     for k in $KX; do ditto "$PACOTE/kexts/$k.kext" "$EXT/$k.kext" || falha "copia do $k"; done
     itens=(); for k in $KX; do itens+=("$EXT/$k.kext"); done
     assina_itens "${itens[@]}" || falha "assinatura dos kexts"
-    poe_userland || falha "plugin"
+    tira "$LD" || falha "retirada do servico"; poe_userland || falha "plugin"
     install -m 644 -o root -g wheel "$A/g15.xegfx.plist" "$LD" || falha "servico"
     monta "$EXT" com "$KC.g15-new" || falha "colecao"
     mv -f "$KC.g15-new" "$KC" || falha "troca da colecao"; sync; estado
@@ -188,7 +206,7 @@ case "$ACAO" in
   plugin)
     raiz; confere_pacote; confere_assina
     [ -d "$EXT/XeGfx.kext" ] || { echo "o XeGfx nao esta instalado: use instalar"; exit 1; }
-    poe_userland || { echo "falhou: rode de novo ou use voltar"; exit 1; }
+    antes; poe_userland || { repoe && echo "falhou: ficou o plugin que estava instalado"; exit 1; }
     sync; echo "plugin trocado: $(cat "$PACOTE/VERSAO")";;
   mux) raiz; [ -z "$RAIZ" ] || { echo "mux so no sistema rodando"; exit 1; }; confere_pacote; confere_assina; mux;;
   mux-voltar) raiz; mux_voltar;;

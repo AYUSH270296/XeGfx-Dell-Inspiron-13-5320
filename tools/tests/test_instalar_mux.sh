@@ -35,6 +35,11 @@ base; before=$(soma); run mux; FALHA=monta run mux-voltar; ok "back without a ne
 for c in "echo 3.5 > $T/L/driver-version" "rm $T/L/driver-version" "rm -r $T/L/Extensions/NVAccel.kext" "rm -r $T/L/Extensions/XeGfx.kext" "rm -r $T/P/nullmoth-mux"; do
   base; eval "$c"; before=$(soma); run mux; ok "refused after: ${c%% *} ${c##*/}" "$?" 1; ok "  untouched" "$(soma)" "$before"; done
 base; run mux; cp /bin/cat "$T/L/Extensions/NVRM.kext/Contents/MacOS/NVRM"; cat "$T/L/Extensions"/*.kext/Contents/MacOS/* | shasum > "$T/L/aux.kc"; before=$(soma); run mux; ok "over a newer NullMoth" "$? $(ours)" "0 yes"; run mux-voltar; ok "  back to the newer one" "$(soma)" "$before"
+# NullMoth updated after "mux": the copy is older than its NVAccel now, so it does not go back
+newer() { cp /bin/cat "$T/L/Extensions/NVRM.kext/Contents/MacOS/NVRM"; cp /bin/date "$T/L/Extensions/NVRMFB.kext/Contents/MacOS/NVRMFB"; cat "$T/L/Extensions"/*.kext/Contents/MacOS/* | shasum > "$T/L/aux.kc"; }
+base; run mux; newer; before=$(soma); run mux-voltar; ok "back over a newer NullMoth: refused" "$? $(grep -c 'atualizado depois' "$T/out")" "1 1"; ok "  untouched, and the copy is still there" "$(soma) $(ls "$T/L/XeGfx/nullmoth-antes" | wc -l | tr -d ' ')" "$before 3"
+run mux; ok "  ours over it again" "$? $(ours)" "0 yes"; run mux-voltar; ok "  and back to the newer one" "$? $(soma)" "0 $before"
+base; before=$(soma); run mux; rm -r "$T/L/Extensions/NVRM.kext"; cp /bin/ls "$T/L/Extensions/NVRMFB.kext/Contents/MacOS/NVRMFB"; run mux-voltar; ok "back from half a change: goes on" "$? $(soma)" "0 $before"
 # GC6: the libraries of the new NVRM, the guard that confirms the starts, and the count of the ones nobody confirmed
 base; before=$(soma); run mux; ok "gc6: the missing library is named, the others stay" "$(lib com.apple.driver.AppleACPIPlatform) $(lib com.apple.kpi.bsd)" "6.1 8.0.0"
 ok "gc6: the guard comes along" "$(cmp -s "$R/g15/guarda.sh" "$T/L/XeGfx/guarda.sh" && cmp -s "$T/instalar.sh" "$T/L/XeGfx/instalar.sh" && echo yes)" "yes"

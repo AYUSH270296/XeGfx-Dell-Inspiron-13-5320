@@ -1,14 +1,16 @@
 #!/bin/bash
 # CPU do WindowServer por quadro entregue a tela, com as tres chaves de CPU desligadas e ligadas no mesmo boot (xe-live, segundo numero:
 # 2097152 conjuntos de dois em dois, 4194304 relogio uma vez por envio, 8388608 soltar um envio sem a trava). Uma janela com texto cresce e diminui.
-# Conta instrucoes, que quase nao variam com o relogio do processador. O xe-live volta ao que era no fim, mesmo com Ctrl+C. ~1 minuto (samplers: ~2); nao mexa no Mac.
+# Conta instrucoes, que quase nao variam com o relogio do processador. O xe-live volta ao que era no fim, mesmo com Ctrl+C. ~1 minuto (samplers e lista: ~2); nao mexa no Mac.
 # A primeira rodada, "aquecimento", sai mais cara e nao entra na conta. As outras formam pares vizinhos (uma desligada e uma ligada); so vale como ganho se a ligada for menor em todos os pares.
 #   sudo bash g15/medir/ab-cpu-quadro.sh
 #   sudo bash g15/medir/ab-cpu-quadro.sh samplers     so a chave 16777216 (samplers fixos do shader postos uma vez); as outras ficam como estao
+#   sudo bash g15/medir/ab-cpu-quadro.sh lista        so a chave 33554432 (a lista de comandos comeca em 128 KB)
 #   ENSAIO=1 bash g15/medir/ab-cpu-quadro.sh     sem sudo: um arquivo de mentira e este proprio shell no lugar do WindowServer, so para testar o script
 set -euo pipefail; export LC_ALL=C   # ponto decimal: o Terminal em portugues escreve virgula
 R=$(cd "$(dirname "$0")/../.." && pwd); F=/Library/GPUBundles/nvmtl-xe/xe-live; P=/Library/GPUBundles/NVMTLDriverXe.bundle/Contents/MacOS/NVMTLDriverXe; BIT=$((2097152 + 4194304 + 8388608)); TEM=NVMTL_FREE_QUIET; ORDEM="D L L D D L"
 case "${1:-}" in '') ;; samplers) BIT=16777216; TEM=NVMTL_BIND_QUICK; ORDEM="D L L D D L L D D L L D";;   # ganho menor: mais rodadas
+  lista) BIT=33554432; TEM=NVMTL_LARGE_BATCHES; ORDEM="D L L D D L L D D L L D";;
   *) echo "nao conheco '$1'"; exit 1;; esac
 T=$(mktemp -d /tmp/ab-cpu.XXXXXX); U=${SUDO_USER:-$(id -un)}
 if [ -n "${ENSAIO:-}" ]; then cp "$F" "$T/xe-live"; F=$T/xe-live; ID=$$; app() { env "$@"; }

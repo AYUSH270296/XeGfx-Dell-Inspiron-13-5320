@@ -653,4 +653,6 @@ void nvmtl_vk_surface_panel_wait(uint32_t surfaceID);
 void nvmtl_vk_next_submit_band(int band);
 // Intel: whether the GPU may switch to another process between the render passes recorded from now on (on by default)
 void nvmtl_vk_preemption_points(int on);
+// Intel: command buffers begun from now on start with a 128 KB batch, not 8 KB (off by default)
+void nvmtl_vk_large_batches(int on);
 int nvmtl_vk_accel_surface_wait(void);

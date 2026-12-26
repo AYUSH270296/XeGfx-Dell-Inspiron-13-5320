@@ -1,0 +1,76 @@
+A command buffer's first batch BO of 128 KB (64 KB for a secondary), as in Apple's driver, instead of 8 KB.
+
+A reset keeps the first batch BO alone, so what a longer list chained to it was allocated, mapped and freed again at every recording:
+3.6 times a frame in a composited desktop scene. Off unless the plugin calls xegfx_anv_set_large_batches(1); it can be moved while
+command buffers live, and a list of the other size is dropped at its next reset.
+
+--- a/src/intel/vulkan/anv_batch_chain.c
++++ b/src/intel/vulkan/anv_batch_chain.c
+@@ -559,6 +559,28 @@
+    uint32_t *batch = cmd_buffer->batch_end;
+    anv_pack_struct(batch, GFX9_MI_BATCH_BUFFER_END,
+                    __anv_cmd_header(GFX9_MI_BATCH_BUFFER_END));
++}
++
++/* XeGfx: the first batch BO of a command buffer is 128 KB (64 KB for a secondary), the sizes of Apple's driver, instead
++ * of 8 KB. Only the first one outlives a reset, so whatever is chained to it is allocated again at every recording. */
++static int xegfx_large_batches = 0;
++
++__attribute__((visibility("default"))) void
++xegfx_anv_set_large_batches(int on);
++
++void
++xegfx_anv_set_large_batches(int on)
++{
++   p_atomic_set(&xegfx_large_batches, on);
++}
++
++static uint32_t
++xegfx_first_batch_size(const struct anv_cmd_buffer *cmd_buffer)
++{
++   if (!p_atomic_read(&xegfx_large_batches))
++      return ANV_MIN_CMD_BUFFER_BATCH_SIZE;
++   return cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY ?
++          128 * 1024 : 64 * 1024;
+ }
+ 
+ static VkResult
+@@ -577,7 +599,9 @@
+    const uint32_t batch_padding = GFX9_MI_BATCH_BUFFER_START_length * 4;
+    /* Cap reallocation to chunk. */
+    uint32_t alloc_size = MIN2(
+-      MAX3(batch->allocated_batch_size, size + batch_padding, ANV_MIN_CMD_BUFFER_BATCH_SIZE),
++      MAX3(batch->allocated_batch_size, size + batch_padding,
++           list_is_empty(&cmd_buffer->batch_bos) ?
++           xegfx_first_batch_size(cmd_buffer) : ANV_MIN_CMD_BUFFER_BATCH_SIZE),
+       ANV_MAX_CMD_BUFFER_BATCH_SIZE);
+ 
+    VkResult result = anv_batch_bo_create(cmd_buffer, alloc_size, &new_bbo);
+@@ -979,6 +1003,19 @@
+       anv_batch_bo_destroy(bbo, cmd_buffer);
+    }
+ 
++   /* XeGfx: a first batch bo of the other size (the switch was moved) goes too */
++   if (!list_is_empty(&cmd_buffer->batch_bos)) {
++      struct anv_batch_bo *first =
++         list_first_entry(&cmd_buffer->batch_bos, struct anv_batch_bo, link);
++      if (first->bo->size != xegfx_first_batch_size(cmd_buffer)) {
++         list_for_each_entry_safe(struct anv_batch_bo, bbo,
++                                  &cmd_buffer->batch_bos, link) {
++            list_del(&bbo->link);
++            anv_batch_bo_destroy(bbo, cmd_buffer);
++         }
++      }
++   }
++
+    /* Delete all but the first batch bo if we ever allocated one */
+    if (!list_is_empty(&cmd_buffer->batch_bos)) {
+       while (cmd_buffer->batch_bos.next != cmd_buffer->batch_bos.prev) {
+@@ -993,7 +1030,6 @@
+ 
+       struct anv_batch_bo *first_bbo = anv_cmd_buffer_current_batch_bo(cmd_buffer);
+       *(struct anv_batch_bo **)u_vector_add(&cmd_buffer->seen_bbos) = first_bbo;
+-      assert(first_bbo->bo->size == ANV_MIN_CMD_BUFFER_BATCH_SIZE);
+       cmd_buffer->batch.allocated_batch_size = first_bbo->bo->size;
+    } else {
+       anv_batch_set_storage(&cmd_buffer->batch, ANV_NULL_ADDRESS, NULL, 0);

@@ -51,4 +51,6 @@ git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-fixes-20261224.patch
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-memory-unlist.patch"
 # barreiras que deixam em paz o cache de instrucoes e a tabela AUX; so com XEGFX_LIGHT_BARRIERS=1, que o plugin poe
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-light-barriers.patch"
+# a lista de comandos comeca em 128 KB em vez de 8; so quando o plugin liga (xegfx_anv_set_large_batches)
+git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-large-batches.patch"
 echo FIM

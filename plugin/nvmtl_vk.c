@@ -150,6 +150,7 @@ static int g_sample_loader_unwrapped;
 static VkInstance g_inst; static VkPhysicalDevice g_pdev; static VkDevice g_dev; static VkQueue g_queue;
 static int (*pxe_set_priority)(VkDevice, int);   // XeGfx's ANV only
 static void (*pxe_set_points)(int);
+static void (*pxe_set_large)(int);
 static void (*pxe_submit_list)(VkDevice, int, const VkDeviceMemory *, const uint8_t *);
 static void (*pxe_list_check)(int, uint64_t *);
 static void (*pxe_unname)(VkDevice, VkDeviceMemory);
@@ -1217,6 +1218,7 @@ static int nvmtl_vk_initialize(void)
             pnvk_reprio = (int (*)(int, unsigned long))dlsym(g_lib, "nvmtl_nvk_tsg_reprioritise_v1");
             pxe_set_priority = (int (*)(VkDevice, int))dlsym(g_lib, "xegfx_anv_set_priority");
             pxe_set_points = (void (*)(int))dlsym(g_lib, "xegfx_anv_set_preemption_points");
+            pxe_set_large = (void (*)(int))dlsym(g_lib, "xegfx_anv_set_large_batches");
             pxe_submit_list = (void (*)(VkDevice, int, const VkDeviceMemory *, const uint8_t *))dlsym(g_lib, "xegfx_anv_submit_list");
             pxe_list_check = (void (*)(int, uint64_t *))dlsym(g_lib, "xegfx_anv_list_check");
             pxe_view_bo = (void *(*)(VkImageView))dlsym(g_lib, "xegfx_anv_view_bo");
@@ -9703,6 +9705,14 @@ void nvmtl_vk_preemption_points(int on)
 {
     static _Atomic int cur = 1;
     if (pxe_set_points && atomic_exchange(&cur, on) != on) pxe_set_points(on);
+}
+// <wtl/> NVMTL_LARGE_BATCHES=0/1 for a bench
+void nvmtl_vk_large_batches(int on)
+{
+    static _Atomic int cur = 0; static int env = -2;
+    if (env == -2) { const char *e = getenv("NVMTL_LARGE_BATCHES"); env = e && *e ? e[0] == '1' : -1; }
+    if (env >= 0) on = env;
+    if (pxe_set_large && atomic_exchange(&cur, on) != on) pxe_set_large(on);
 }
 static void nvmtl_xe_apply_band(int band)   // nvmtl_submit_mutex held
 {

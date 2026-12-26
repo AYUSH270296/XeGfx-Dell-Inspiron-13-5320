@@ -8692,6 +8692,7 @@ static int nvmtl_free_quiet(void) {
     const unsigned p = atomic_load(&_gpuPri);
     const unsigned live = nvmtl_xe_live_raw();
     nvmtl_vk_preemption_points(!(live & 524288));   // bit 524288 in xe-live: off, for an A/B
+    nvmtl_vk_large_batches((nvmtl_xe_live2_raw() & 33554432u) != 0);   // the second number of xe-live, 33554432: on
     return !p || (live & 262144) ? 2 : band[p - 1];
 }
 - (void)setSubmissionQueue:(id)q { static int said; if (!said++) nvlog("setSubmissionQueue: %s ignored - this backend has no submission queue (said once)", q ? "a queue" : "nil"); }

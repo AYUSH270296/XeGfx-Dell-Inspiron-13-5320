@@ -31,6 +31,7 @@ static constexpr uint32_t kXifbDc13Pipe[] = {                       // with the 
 struct XifbDc13 {
     uint32_t w1, w2, a1, a2, d1, d2, cdctl, cdpll, phy, imr, ier, db[4], core[XIFB_DC13_N(kXifbDc13Core)], pipe[XIFB_DC13_N(kXifbDc13Pipe)];
     uint32_t err, lost, phyLost, after[4]; bool on;
+    bool owed;                                                       // DC9 took pipe[] and panelUp() has not given it back yet
 };
 // err: 1 DBUF still on, 2 CDCLK PLL still locked, 4 a pipe's well or PW_2 still on, 8 PW_1 still on, 0x10 a well did not
 // come back, 0x20 CDCLK PLL not locked, 0x40 DBUF not back, 0x80 fuses not distributed, 0x200 port A's PHY lost its setup and does not have it back,
@@ -60,7 +61,8 @@ template <class H> static bool xifbDc13Down(H &h, XifbDc13 &d, bool colours) {
     d.imr = h.rd(0x44404); d.ier = h.rd(0x4440c);
     for (unsigned i = 0; i < 4; i++) d.db[i] = h.rd(kXifbDc13Dbuf[i]);
     for (unsigned i = 0; i < XIFB_DC13_N(kXifbDc13Core); i++) d.core[i] = h.rd(kXifbDc13Core[i]);
-    for (unsigned i = 0; i < XIFB_DC13_N(kXifbDc13Pipe); i++) d.pipe[i] = h.rd(kXifbDc13Pipe[i]);
+    // a dark wake leaves the panel off: what reads here then is what the last DC9 left, not the settings
+    if (!d.owed) for (unsigned i = 0; i < XIFB_DC13_N(kXifbDc13Pipe); i++) d.pipe[i] = h.rd(kXifbDc13Pipe[i]);
     h.wr(0x4421c, ~0u);                                              // Wa_14011503030: display errors are not fatal
     h.wr(0x44404, ~0u); h.wr(0x4440c, 0); h.wr(0x44408, ~0u);        // pipe A interrupts, which go with PW_A (xg_vblank.c)
     for (int i = 3; i >= 0; i--) if (!xifbDc13Slice(h, kXifbDc13Dbuf[i], false)) d.err |= 1;
@@ -117,8 +119,8 @@ template <class H> static void xifbDc13Up(H &h, XifbDc13 &d, const XifbPhy *phy 
     }
     h.wr(0x45440, h.rd(0x45440) | (d.a1 & kXifbReq)); h.wr(0x45444, h.rd(0x45444) | (d.a2 & kXifbReq));
     h.wr(0x45450, h.rd(0x45450) | (d.d1 & kXifbReq)); h.wr(0x45454, h.rd(0x45454) | (d.d2 & kXifbReq));
-    d.on = false;
+    d.on = false; d.owed = true;
 }
 // from panelUp(), where the timings go back
-template <class H> static void xifbDc13Pipe(H &h, XifbDc13 &d) { xifbDc13Put(h, d, kXifbDc13Pipe, d.pipe, XIFB_DC13_N(kXifbDc13Pipe)); }
+template <class H> static void xifbDc13Pipe(H &h, XifbDc13 &d) { xifbDc13Put(h, d, kXifbDc13Pipe, d.pipe, XIFB_DC13_N(kXifbDc13Pipe)); d.owed = false; }
 #endif

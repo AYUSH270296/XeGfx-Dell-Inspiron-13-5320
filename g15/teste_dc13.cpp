@@ -76,6 +76,12 @@ int main() {
       all &= ok("up: all settings as before", !d.err && !d.on && !g.bad && same(was, g));
       xifbDc13Down(g, d, true); xifbDc13Up(g, d); xifbDc13Pipe(g, d);
       all &= ok("a second sleep", !d.err && !g.bad && same(was, g)); }
+    { Gpu g = latitude(), was = g; XifbDc13 d = {};                  // a night: nine sleeps with dark wakes between them, the panel off all along
+      for (int i = 0; i < 9; i++) { xifbDc13Down(g, d, true); xifbDc13Up(g, d); }
+      xifbDc13Pipe(g, d);
+      all &= ok("dark wakes with the panel off, then a full wake: the settings of before the night", !d.err && !g.bad && same(was, g));
+      g.r[0x68180] = 0x80000000; was = g; xifbDc13Down(g, d, true); xifbDc13Up(g, d); xifbDc13Pipe(g, d);
+      all &= ok("  a setting changed with the panel on is the one kept by the next sleep", !d.err && !g.bad && same(was, g)); }
     { Gpu g = latitude(); g.r[0x45400] = 0xa80a; g.r[0x45404] = 0x5405; g.settle(); Gpu was = g; XifbDc13 d = {};   // the firmware's requests only
       xifbDc13Down(g, d, true); const bool off = !(g.r[0x45404] & 0x3ffff); xifbDc13Up(g, d); xifbDc13Pipe(g, d);
       all &= ok("wells asked for by the firmware only", off && !d.err && !g.bad && same(was, g)); }

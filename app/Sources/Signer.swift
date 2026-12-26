@@ -129,10 +129,12 @@ enum AMFIStep: Equatable { case notYet, blocked([String]), ready }
 func amfiStep(_ k: KeyState, authority: String?, unsigned: [String]) -> AMFIStep {
     guard k == .accepted, authority?.hasPrefix("XeGfx Setup ") == true else { return .notYet }
     return unsigned.isEmpty ? .ready : .blocked(unsigned) }
-/// Installed drivers with a file that has no certificate: another GPU's Metal plugin, for one.
-func unsignedDrivers(_ dirs: [String] = ["/Library/GPUBundles", "/Library/Extensions"]) -> [String] {
+/// Installed drivers with a file that AMFI would refuse: signed by neither Apple nor this Mac's key. Another GPU's Metal plugin, for one,
+/// or a driver signed with another key: a certificate alone says nothing.
+func unsignedDrivers(_ dirs: [String] = ["/Library/GPUBundles", "/Library/Extensions"], home: String = keyHome) -> [String] {
     let r = run("/bin/sh", ["-c", """
-        find \(dirs.map(shq).joined(separator: " ")) -type f 2>/dev/null | while IFS= read -r f; do case "$(file -b "$f")" in *Mach-O*) codesign -dv --verbose=2 "$f" 2>&1 | grep -q '^Authority=' || echo "$f";; esac; done
+        h=$(openssl x509 -in \(shq(home + "/root.pem")) -noout -fingerprint -sha1 2>/dev/null | sed 's/.*=//; s/://g'); q='=anchor apple generic'; [ -z "$h" ] || q="$q or certificate root = H\\"$h\\""
+        find \(dirs.map(shq).joined(separator: " ")) -type f 2>/dev/null | while IFS= read -r f; do case "$(file -b "$f")" in *Mach-O*) codesign --verify --ignore-resources -R "$q" "$f" >/dev/null 2>&1 || echo "$f";; esac; done
         """]).out
     var l: [String] = []
     for f in r.split(separator: "\n").map(String.init) { let d = dirs.first { f.hasPrefix($0 + "/") } ?? "", n = String(f.dropFirst(d.count + 1).split(separator: "/").first ?? ""); if !l.contains(n) { l.append(n) } }

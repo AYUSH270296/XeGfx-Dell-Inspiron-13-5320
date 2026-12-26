@@ -124,7 +124,13 @@ let kinds = { (s: String?) in (0..<16).map(coreKinds(s)).joined(separator: ",") 
 t("cores: kinds", kinds("state 1 mode 2 auto P 0xff E 0xf00 LPE 0xf000 off tab") == "P,P,P,P,P,P,P,P,E,E,E,E,LP,LP,LP,LP" && kinds("mode 2 P 0xfff E 0xf000 bg E/P") == "P,P,P,P,P,P,P,P,P,P,P,P,E,E,E,E" && kinds(nil) == String(repeating: ",", count: 15))
 lilu("1.6.8"); t("EFI: an old Lilu is refused", (try? usb.plan(EFIOptions(anchor: true))) == nil)
 try! fm.createDirectory(atPath: tmp + "/gpu/a.bundle", withIntermediateDirectories: true); try! fm.copyItem(atPath: CommandLine.arguments[0], toPath: tmp + "/gpu/a.bundle/x"); try! fm.copyItem(atPath: tool, toPath: tmp + "/gpu/signed"); try! "x".write(toFile: tmp + "/gpu/text", atomically: true, encoding: .utf8)
-t("a driver without a certificate is named", unsignedDrivers([tmp + "/gpu"]) == ["a.bundle"])
+t("a driver without a certificate is named", unsignedDrivers([tmp + "/gpu"], home: kh) == ["a.bundle"])
+// with a certificate: this Mac's key and Apple pass, another key of this same app does not
+let kh2 = tmp + "/other key"; _ = run("/bin/sh", ["-c", makeKeyScript(tool: tool, home: kh2, tag: "other")])
+for (n, k) in [("mine", kh), ("other", kh2)] { let f = tmp + "/gpu/" + n; try! fm.copyItem(atPath: CommandLine.arguments[0], toPath: f); t("AMFI: \(n) is signed", run("/bin/bash", [k + "/sign.sh", f]).code == 0) }
+try! fm.copyItem(atPath: "/usr/bin/true", toPath: tmp + "/gpu/apple")
+t("AMFI: a driver signed with another key is named", Set(unsignedDrivers([tmp + "/gpu"], home: kh)) == ["a.bundle", "other"] && Set(unsignedDrivers([tmp + "/gpu"], home: kh2)) == ["a.bundle", "mine"])
+t("AMFI: without a key only Apple's pass", Set(unsignedDrivers([tmp + "/gpu"], home: tmp + "/no key")).isSuperset(of: ["a.bundle", "other", "mine"]) && !unsignedDrivers([tmp + "/gpu"], home: tmp + "/no key").contains("apple"))
 t("script: leaves nothing behind", (try! fm.contentsOfDirectory(atPath: tmp + "/root")).isEmpty); try? fm.removeItem(atPath: tmp)
 t("installed binary has an identity", installedDriver() == .none || machOUUID(fm.contents(atPath: "/Library/Extensions/XeGfx.kext/Contents/MacOS/XeGfx")!) != nil)
 func kx(_ n: String, _ id: String, needs: [String] = [], v: String = "1", plugins: [Bundle1] = []) -> Dropped { Dropped(url: URL(fileURLWithPath: "/x/" + n), bundles: [Bundle1(path: n, id: id, version: v, executable: "Contents/MacOS/x", needs: needs)] + plugins) }

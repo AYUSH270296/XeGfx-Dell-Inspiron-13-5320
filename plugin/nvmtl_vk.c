@@ -4692,6 +4692,17 @@ static unsigned nvmtl_desc_batch(void)
     }
     return (unsigned)n;
 }
+// <wtl> The second number of xe-live, 2097152 (or NVMTL_DESC_FEW=1; off by default): two sets at a time, not 32. Mesa clears every set it hands
+// out, 13 thousand instructions each, and a small command buffer takes one or two, whether it draws once or 200 times (textures are in
+// g_heapSet): 980 thousand instructions for it, 580 with this (g15/medir/envio-desenhos.m). CoreAnimation's own scenes take a dozen or so and
+// gain 3.6 % (g15/medir/compor.m). Batches that double waste nearly as much as 32 there. A set is new and cleared either way.
+static unsigned nvmtl_desc_batch_now(void)
+{
+    static int env = -2; if (env == -2) { const char *e = getenv("NVMTL_DESC_FEW"); env = e && *e ? e[0] == '1' : -1; }
+    const unsigned top = nvmtl_desc_batch();
+    return top > 2 && (env >= 0 ? env : (nvmtl_xe_live2_raw() & 2097152u) != 0) ? 2 : top;
+}
+// </wtl>
 static VkDescriptorSet nvmtl_snapshot_set_m(nvk_cmdbuf *c, uint32_t which, uint32_t stex_hi, const uint64_t *mask, const uint64_t *tb);
 static VkDescriptorSet nvmtl_snapshot_set(nvk_cmdbuf *c, uint32_t which, uint32_t stex_hi)
 {
@@ -4734,7 +4745,7 @@ static VkDescriptorSet nvmtl_snapshot_set_md(nvk_cmdbuf *c, uint32_t which, uint
     } else {
         pthread_mutex_lock(&g_desc_lock);
         if (ensure_descriptors_locked()) { pthread_mutex_unlock(&g_desc_lock); c->skipped++; return VK_NULL_HANDLE; }
-        unsigned n = nvmtl_desc_batch();
+        unsigned n = nvmtl_desc_batch_now();
         VkDescriptorSetLayout ls[NVMTL_DESC_BATCH_MAX];
         VkDescriptorSet got[NVMTL_DESC_BATCH_MAX];
         for (unsigned k = 0; k < NVMTL_DESC_BATCH_MAX; k++) ls[k] = gl ? g_glUniformLayout : g_setLayout;
@@ -8346,7 +8357,7 @@ static void nvmtl_at_start(nvk_cmdbuf *c, const nvk_image *t, int load)   // out
     if (c->at_on < 3) return;
     pthread_mutex_lock(&g_at_lock);
     c->at_use = (uint8_t)(xg_at_want(&g_at, t->w, t->h, t->fmt, clock_gettime_nsec_np(CLOCK_UPTIME_RAW), &count) && c->at_on == 3);
-    if (count && g_at_npools) q = g_at_pools[--g_at_npools];
+    if (count && g_pt_stats && !c->pt_pool && g_at_npools) q = g_at_pools[--g_at_npools];   // taken only when it will be used
     pthread_mutex_unlock(&g_at_lock);
     if (!count || !g_pt_stats || c->pt_pool) return;
     const VkQueryPoolCreateInfo qi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_PIPELINE_STATISTICS, 8, VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT };

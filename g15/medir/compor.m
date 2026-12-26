@@ -23,6 +23,10 @@ static void parede(int s) { int i = nw++; if (i < NW) wn[i] = backtrace(wm[i], 4
 #define NA 20000
 static void *am[NA][40]; static int an[NA]; static _Atomic int na;
 static void prof(int s) { int i = na++; if (i < NA) an[i] = backtrace(am[i], 40); }
+#include <libproc.h>
+// instrucoes e ciclos do processo inteiro: variam muito menos que os ms, que dependem do relogio e do nucleo da vez
+static void conta(double *i, double *c) { struct rusage_info_v4 r = {0}; proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&r); *i = (double)r.ri_instructions; *c = (double)r.ri_cycles; }
+static double ins0, cic0;
 static double cpu(void) { struct rusage r; getrusage(RUSAGE_SELF, &r); return (r.ru_utime.tv_sec + r.ru_stime.tv_sec) * 1e3 + (r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e3; }
 static CALayer *janela(CGRect f, int i, BOOL grupo) {
     CALayer *j = [CALayer layer]; j.frame = f; j.cornerRadius = 12; j.backgroundColor = [NSColor colorWithWhite:0.95 alpha:grupo ? 0.8 : 1].CGColor;
@@ -48,15 +52,15 @@ int main(int c, char **v) { @autoreleasepool {
     r.layer = raiz; r.bounds = raiz.bounds; [CATransaction flush];
     double t00 = CACurrentMediaTime(), ini = 0, enc = 0, esp = 0, gpu = 0, c0 = 0; int n = 0, k = 0; NSMutableArray *T = [NSMutableArray new];
     while (!ini || CACurrentMediaTime() - ini < seg) { @autoreleasepool {
-        if (!ini && k > 200) { printf("aquecimento (200 quadros, com a 1a compilacao): %.1f s\n", CACurrentMediaTime() - t00); ini = CACurrentMediaTime(); c0 = cpu(); n = 0; enc = esp = gpu = 0; [lk lock]; gT = gE = gN = 0; [lk unlock];
+        if (!ini && k > 200) { printf("aquecimento (200 quadros, com a 1a compilacao): %.1f s\n", CACurrentMediaTime() - t00); ini = CACurrentMediaTime(); c0 = cpu(); conta(&ins0, &cic0); n = 0; enc = esp = gpu = 0; [lk lock]; gT = gE = gN = 0; [lk unlock];
             if (soParede) { signal(SIGUSR1, parede); on = YES; [NSThread detachNewThreadWithBlock:^{ while (on) { pthread_kill(prin, SIGUSR1); usleep(1000); } }]; }
             else { signal(SIGPROF, prof); struct itimerval it = {{0, 1000}, {0, 1000}}; setitimer(ITIMER_PROF, &it, 0); } }
         double s = 0.3 + 0.7 * fabs(sin(k++ * 0.05)); [CATransaction begin]; [CATransaction setDisableActions:YES]; m.transform = CATransform3DMakeScale(s, s, 1); m.position = CGPointMake(960, 200 + 400 * s); [CATransaction commit];
         double a = CACurrentMediaTime(); [r setDestination:tx[k % 3]]; [r beginFrameAtTime:a timeStamp:NULL]; [r addUpdateRect:raiz.bounds]; [r render]; [r endFrame];
         double b = CACurrentMediaTime(); id<MTLCommandBuffer> cb = [q commandBuffer]; [cb commit]; [cb waitUntilCompleted]; double e = CACurrentMediaTime();
         enc += b - a; esp += e - b; gpu += cb.GPUEndTime - cb.GPUStartTime; n++; if (ini) [T addObject:@((e - a) * 1000)]; } }
-    on = NO; usleep(5000); struct itimerval z = {0}; setitimer(ITIMER_PROF, &z, 0); double tc = cpu() - c0, dur = CACurrentMediaTime() - ini; [T sortUsingSelector:@selector(compare:)];
-    printf("%d quadros, %.1f/s | por quadro: total %.2f ms (mediana %.2f, p95 %.2f) = CoreAnimation+plugin %.2f + fim da GPU %.2f | CPU do processo %.2f ms\n", n, n / dur, dur * 1000 / n, [T[n / 2] doubleValue], [T[n * 95 / 100] doubleValue], enc * 1000 / n, esp * 1000 / n, tc / n);
+    on = NO; usleep(5000); struct itimerval z = {0}; setitimer(ITIMER_PROF, &z, 0); double i1, y1; conta(&i1, &y1); double tc = cpu() - c0, dur = CACurrentMediaTime() - ini; [T sortUsingSelector:@selector(compare:)];
+    printf("%d quadros, %.1f/s | por quadro: total %.2f ms (mediana %.2f, p95 %.2f) = CoreAnimation+plugin %.2f + fim da GPU %.2f | CPU do processo %.2f ms, %.3f M instrucoes, %.3f M ciclos\n", n, n / dur, dur * 1000 / n, [T[n / 2] doubleValue], [T[n * 95 / 100] doubleValue], enc * 1000 / n, esp * 1000 / n, tc / n, (i1 - ins0) / n / 1e6, (y1 - cic0) / n / 1e6);
     printf("GPU: %.1f command buffers por quadro | dentro da GPU %.2f ms por quadro | soma commit->aviso %.2f ms por quadro\n", (double)gN / n, gT * 1000 / n, gE * 1000 / n);
     if (soParede) { memcpy(am, wm, sizeof wm); memcpy(an, wn, sizeof wn); na = MIN((int)nw, NW); }
     NSCountedSet *fo = [NSCountedSet new], *pl = [NSCountedSet new]; int tot = MIN(na, NA);

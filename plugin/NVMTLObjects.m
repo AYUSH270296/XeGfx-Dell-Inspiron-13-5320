@@ -47,6 +47,8 @@ static void nvtrace_emit(const char *fmt, ...) __attribute__((format(printf, 1, 
 // even when the trace writer immediately returns without emitting anything.
 #define nvtrace(...) do { if (nvmtl_trace_on()) nvtrace_emit(__VA_ARGS__); } while (0)
 static unsigned nvmtl_xe_live_mask_r(int raw);
+static void nvmtl_xe_live_tick(void);
+static _Atomic int gXeLiveLazy;   // <wtl/> xe-live is looked at only when a command buffer is made
 static NVMTLTexture *nvmtl_self_snap(NVMTLTexture *root, BOOL make);
 static void nvmtl_mip_fill(NVMTLTexture *t, const void *bytes, size_t row, MTLRegion region, NSUInteger level, BOOL wide);   // <wtl/>
 // xe-live bit 256 (every process) or NVMTL_NO_SELF_SNAP=1 (this process): no pre-pass copy, no barrier for a self-sampled target
@@ -412,7 +414,9 @@ static NSMutableSet *nvmtl_identity_set(NSUInteger cap) {
 // vertex, index and uniform buffers for every draw), and a hit skips the set's hash lookup.
 - (void)addObject:(__unsafe_unretained id)o { if (!o) return; const void *p = (__bridge const void *)o; os_unfair_lock_lock(&_lk);
     for (unsigned k = 0; k < 8; k++) if (_mru[k] == p) { os_unfair_lock_unlock(&_lk); return; }
-    // Not one of the recent members: check the argument before it is hashed, outside the lock (see the guard above).
+    // <wtl> Already held: the set hashes and compares addresses only, so nothing of the object is read, and one it retains is alive. </wtl>
+    if (CFSetContainsValue((__bridge CFSetRef)_s, p)) { _mru[_mruNext++ & 7] = p; os_unfair_lock_unlock(&_lk); return; }
+    // Not one of the members: check the argument before it is retained, outside the lock (see the guard above).
     os_unfair_lock_unlock(&_lk);
     if (!nvmtl_resset_arg_ok(p, __builtin_return_address(0))) return;
     os_unfair_lock_lock(&_lk);
@@ -1611,6 +1615,7 @@ static void nvmtl_census(const char *what, uint32_t w, uint32_t h, int surf) {
 }
 static void nvmtl_frame_dump(const char *tag, const void *base, size_t row, uint32_t w, uint32_t h);
 static void nvmtl_surface_cpu_dump(NVMTLTexture *rt) {
+    if (NVMTL_RELEASE) return;   // <wtl/> no request file there (nvmtl_devtmp.h): only the clock read was left, at every fragment texture
     static uint64_t next; static int on;
     uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
     if (now >= next) { next = now + 250000000ull; on = access(NVMTL_DEVTMP("/tmp/nvmtl-dump-request"), F_OK) == 0; }
@@ -8129,6 +8134,7 @@ destinationBytesPerImage:(NSUInteger)img options:(MTLBlitOption)opt { NVPROF(NVP
 - (id<MTLLogContainer>)logs { return nil; }
 - (unsigned long long)protectionOptions { return 0; }
 - (instancetype)init {
+    if (atomic_load_explicit(&gXeLiveLazy, memory_order_relaxed)) nvmtl_xe_live_tick();   // <wtl/>
     if ((self = [super init])) {
         _completionCondition = [NSCondition new];
         // Made here, never lazily: two threads encoding into one command buffer could each find it nil and store
@@ -8421,14 +8427,17 @@ static void nvmtl_late_present(void) {
 // the windows it reads, not the apps that drew them (xg_readerwait.h, off by default); 262144: with 32768, for how long depends on the display's rate;
 // 524288, for the other processes, read when each starts: an app's window drawn over what it held goes through a tiled image where that pays (xg_apptile.h, off by default);
 // 1048576, likewise: they count such windows and say so in the system log. A file without it means 0; no file means 1.
+// 2097152, 4194304 and 8388608, everywhere, re-read like the first number, off by default: descriptor sets taken two at a time, not 32 (nvmtl_vk.c); the clock
+// that says when to read this file again is read once per command buffer, not at every bind and draw; a finished command buffer is freed without
+// the lock that a submit holds.
 // 512 constant tables read as one block; read when the process starts, so it needs a restart to change (WindowServer survives a logout).
 // 2097152 surface textures kept 1.5 s for the next wrap (NVMTLDevice.m), 268435456 half constants read together, 536870912 shared blocks, 1073741824 list of the memory in use.
 #define NVMTL_XE_LIVE_DEFAULT (512u | 8192u | 16384u | 2097152u | 33554432u | 67108864u | 268435456u | 536870912u | 1073741824u)
 // </wtl>
 static _Atomic unsigned gXeLive2;   // <wtl> the second number as it is now, for the switches that may change while WindowServer runs (4)
-static unsigned nvmtl_xe_live_mask_r(int raw) {
-    static _Atomic unsigned mask; static _Atomic uint64_t checked; static int64_t mt = -1; unsigned m2 = 0;
-    static int ws = -1; if (ws < 0) ws = getprogname() && !strcmp(getprogname(), "WindowServer");
+static _Atomic unsigned gXeLive;   // <wtl> the first number
+static void nvmtl_xe_live_tick(void) {
+    static _Atomic uint64_t checked; static int64_t mt = -1; unsigned m2 = 0;
     const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (now - atomic_load(&checked) > 250000000ull) {
         atomic_store(&checked, now);
@@ -8442,10 +8451,17 @@ static unsigned nvmtl_xe_live_mask_r(int raw) {
                    if (f && got < 1 && !empty) { empty = 1; fresh = 0; } else { empty = 0; mt = at; } }
         } else { if (errno == ENOENT) m = NVMTL_XE_LIVE_DEFAULT; mt = -1; }
         if (fresh) atomic_store(&gXeLive2, m2);   // <wtl/>
-        if (fresh && m != atomic_exchange(&mask, m)) nvlog("xe-live wait mask %u", m);
+        if (fresh && m != atomic_exchange(&gXeLive, m)) nvlog("xe-live wait mask %u", m);
+        // <wtl> after the numbers: a thread that sees it set finds them read
+        static int env = -2; if (env == -2) { const char *e = getenv("NVMTL_LIVE_LAZY"); env = e && *e ? e[0] == '1' : -1; }
+        atomic_store(&gXeLiveLazy, env >= 0 ? env : (atomic_load(&gXeLive2) & 4194304u) != 0);
     }
-    const unsigned m = atomic_load(&mask);
+}
+static unsigned nvmtl_xe_live_mask_r(int raw) {
+    if (!atomic_load_explicit(&gXeLiveLazy, memory_order_acquire)) nvmtl_xe_live_tick();   // </wtl>
+    const unsigned m = atomic_load(&gXeLive);
     if (raw) return m;
+    static int ws = -1; if (ws < 0) ws = getprogname() && !strcmp(getprogname(), "WindowServer");
     if (ws ? (m & 32) : !(m & 48)) return 0;
     return m;
 }
@@ -8610,10 +8626,19 @@ static BOOL nvmtl_ws_read_back(NVMTLCommandBuffer *cb) {
         [_completionCondition unlock];
     }
 }
+// <wtl> The second number of xe-live, 8388608 (or NVMTL_FREE_QUIET=1; off by default). A command buffer that was committed leaves its place in the
+// queue when it finishes, before anyone can free it, so there is nothing to give back here and nobody to wake: the class lock was
+// taken for nothing, and a submit holds it: WindowServer's main thread waited here, about 1 ms a frame in one profile. One that was enqueued and dropped still does.
+static int nvmtl_free_quiet(void) {
+    static int env = -2; if (env == -2) { const char *e = getenv("NVMTL_FREE_QUIET"); env = e && *e ? e[0] == '1' : -1; }
+    return env >= 0 ? env : (nvmtl_xe_live2_raw() & 8388608u) != 0;
+}
+// </wtl>
 - (void)dealloc {
     nvmtl_res2_cb_done(self);
     if (!_committed && _c.cb) nvmtl_vk_cmd_abandon(&_c);
     [self nvmtlReleaseCapacity];
+    if (!_reservation && nvmtl_free_quiet()) return;   // <wtl/>
     @synchronized ([NVMTLCommandBuffer class]) {
         [self nvmtlReleaseReservation];
         nvmtl_pump_buffers();

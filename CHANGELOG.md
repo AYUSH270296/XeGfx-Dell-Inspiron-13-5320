@@ -18,6 +18,11 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   The app now says so, and leaves a build of your own on the stick alone. The list of GPUs and CPUs with reports is up to date.
 - **Installing the two NullMoth kexts over those of an earlier XeGfx keeps the copy of NullMoth's own**, so that putting them back does not bring our earlier ones.
 - **`report.sh` and the app's report have a part about GC6:** state, counters, the reason of a refusal, the boot arguments that touch it and the start guard.
+- **Less CPU per frame, three switches, off by default** (second number of `xe-live`). With CoreAnimation drawing a desktop-like scene on the G15 (`g15/medir/compor.m`), the three together take 7.7 % fewer instructions and about 12 % fewer cycles a frame;
+  a small command buffer takes 41 % fewer instructions (`g15/medir/envio-desenhos.m`). Measured on the bench only, not in WindowServer yet; the images are the same.
+  `2097152`: descriptor sets are taken two at a time, not 32: Mesa clears each one, and a small command buffer uses one or two. `4194304`: the clock that says when to read `xe-live` again is read once per command buffer, not at every bind and draw.
+  `8388608`: a finished command buffer is freed without the lock that a submission holds (`g15/medir/fila-solta.m`: 0.5 us instead of 2.4, 16 us at worst instead of 464).
+- **A resource a command buffer already holds is no longer checked again at every bind**, and release builds no longer read the clock for a diagnosis they do not have. 1.5 % fewer instructions a frame in the same scene, with no switch.
 - **WindowServer no longer loses the GPU when a surface goes away while the GPU is busy** ([#21](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/21): the desktop restarted when System Settings was opened).
   A texture over an IOSurface uses the surface's own pages. When it was freed with a submission in flight, the driver kept its import of those pages until the GPU was done, but let go of the surface at once.
   Mesa names every memory of the process in each submission, so the next one asked the kernel for pages that were no longer mapped: `errno 14`, `VK_ERROR_DEVICE_LOST`, and CoreAnimation aborts WindowServer.

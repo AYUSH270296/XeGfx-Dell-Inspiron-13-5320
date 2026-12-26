@@ -34,6 +34,8 @@ enum {
 	XG_PG_SG_MAP,		/* shmem_get_pages: the list handed to the DMA code */
 	XG_PG_SG_FREE,		/* shmem_sg_free_table: the pages given back to the object */
 	XG_PG_OBJ_FREE,		/* a GEM object's pages freed with it */
+	XG_PG_POOL_DIRTY,	/* pool without zeroed chunks: a freed one zeroed by the caller (debug.xegfx_vm_dry) */
+	XG_PG_POOL_WAIT,	/* pool empty: the caller's wait for its thread (0 pages: gave up) */
 	XG_PG_N
 };
 
@@ -76,6 +78,8 @@ extern int xg_vm_hold_block;
 /* debug.xegfx_vm_stretch (off by default; -xegfxvmstretch or 1 = on): i915 takes and gives back an object's pages a run at
  * a time (xg_stretch.h) */
 extern int xg_vm_stretch;
+/* debug.xegfx_vm_dry (off by default; -xegfxvmdry or 1 = on): what a caller does when the pool has no zeroed chunk (xg_vm_pool_wait) */
+extern int xg_vm_dry;
 struct vm_page;
 struct vm_object;
 struct vm_page *xg_vm_obj_stretch(struct vm_object *object, unsigned long pindex, unsigned long max, unsigned long *np);
@@ -116,7 +120,7 @@ int xg_vm_pool_hand(int mb);
 void xg_vm_pool_desktop(unsigned int w, unsigned int h);
 void xg_vm_pool_info(int *mb, unsigned long *clean, unsigned long *dirty);
 /* boot defaults: chunk 16 and pool 64 MB, both off with the boot-arg -xegfxnochunk (start stage 1);
- * -xegfxvmstretch turns xg_vm_stretch on; -xegfxnovmguard leaves xg_vm_guard off; -xegfxvmguard sizes the pool by the memory */
+ * -xegfxvmstretch turns xg_vm_stretch on; -xegfxvmdry xg_vm_dry; -xegfxnovmguard leaves xg_vm_guard off; -xegfxvmguard sizes the pool by the memory */
 void xg_vm_defaults(void);
 int xg_vm_x_boot_flag(const char *name);
 

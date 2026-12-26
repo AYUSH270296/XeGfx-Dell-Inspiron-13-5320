@@ -28,12 +28,13 @@ typedef struct vm_object { struct tree rtree; int type, flags, memattr; u_long s
 struct pctrie_iter { struct tree *t; int resets; };
 struct xg_vm_run { u_long npages; u_long nlive; int kind; bool dead; struct vm_page pages[16]; };
 struct xg_pgstat xg_pgstat[XG_PG_N]; unsigned long long xg_pgstat_now(void) { return 0; }
-int xg_vm_chunk = 16, xg_vm_guard; static int xg_pool_state = 2, xg_pool_mb;
+int xg_vm_chunk = 16, xg_vm_guard, xg_vm_dry; static int xg_pool_state = 2, xg_pool_mb;
 static struct xg_vm_run *runs[256]; static int nruns, destroyed, left = -1, inserts;	/* left: inserts that still find memory for their node, -1 all */
 static struct xg_vm_run *run(int n) { struct xg_vm_run *r = calloc(1, sizeof *r); r->npages = r->nlive = (u_long)n; r->kind = XG_RUN_PAGES;
 	for (int i = 0; i < n; i++) { r->pages[i].phys_addr = ((u_long)(nruns + 1) << 16) | ptoa(i); r->pages[i].busy_lock = VPB_UNBUSIED; r->pages[i].oflags = VPO_UNMANAGED; } runs[nruns++] = r; return r; }
 static struct xg_vm_run *xg_vm_run_find(u_long pa) { u_long i = (pa >> 16) - 1; return i < (u_long)nruns && !runs[i]->dead ? runs[i] : NULL; }
 static void xg_vm_run_destroy(struct xg_vm_run *r) { if (r->dead) panic("run destroyed twice"); r->dead = true; destroyed++; }
+static vm_page_t xg_vm_pool_wait(int c, int ma) { (void)c; (void)ma; return NULL; }
 static vm_page_t xg_vm_pool_take(int c, int ma) { (void)ma; return run(c)->pages; }
 static vm_page_t vm_page_alloc_noobj_contig_domain(int d, int req, u_long n, u_long lo, u_long hi, u_long al, u_long bd, int ma) { (void)d; (void)req; (void)lo; (void)hi; (void)al; (void)bd; (void)ma; return run((int)n)->pages; }
 static int locked = 1, waits, back;	/* back: the wait after which there is memory again */

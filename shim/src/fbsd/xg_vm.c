@@ -59,6 +59,7 @@ static MALLOC_DEFINE(M_XGVM, "xgvm", "XeGfx VM shim");
 struct xg_pgstat xg_pgstat[XG_PG_N];	/* debug.xegfx_pages */
 int xg_vm_chunk;			/* debug.xegfx_vm_chunk: pages per object page chunk, 0 = off */
 int xg_vm_hold_block = 1;	/* debug.xegfx_hold_block: user pages held in blocks (xg_hold.h); 0 = one by one */
+int xg_vm_dry;			/* debug.xegfx_vm_dry: 1 = the pool is empty: zero a freed chunk or wait a moment for a new one; 0 = single pages at once */
 int xg_vm_stretch;		/* debug.xegfx_vm_stretch: 1 = the pages of an object in stretches (xg_stretch.h); 0 = one by one */
 int xg_vm_guard;			/* debug.xegfx_vm_guard: 1 (set at start) = no contiguous search in the caller, earlier refill */
 
@@ -1034,7 +1035,7 @@ xg_vm_pool_take(int c, vm_memattr_t ma)
 {
 	struct xg_vm_run *r = NULL;
 	unsigned long long xt;
-	bool low = false;
+	bool low = false, dirty = false;
 	u_long i;
 
 	if (atomic_load_acq_int(&xg_pool_state) != 2 || ma != VM_MEMATTR_DEFAULT)
@@ -1045,6 +1046,10 @@ xg_vm_pool_take(int c, vm_memattr_t ma)
 		if ((r = xg_pool_clean) != NULL) {
 			xg_pool_clean = r->pnext;
 			xg_pool_nclean--;
+		} else if (atomic_load_int(&xg_vm_dry) != 0 && (r = xg_pool_dirty) != NULL) {
+			xg_pool_dirty = r->pnext;	/* 6 us to zero it here; 16 single pages cost about 190 */
+			xg_pool_ndirty--;
+			dirty = true;
 		}
 		low = xg_pool_nclean < xg_vm_pool_low(xg_pool_cap_runs(), atomic_load_int(&xg_vm_guard));
 	}
@@ -1054,6 +1059,10 @@ xg_vm_pool_take(int c, vm_memattr_t ma)
 	if (r == NULL)
 		return (NULL);
 	r->pnext = NULL;
+	if (dirty) {
+		memset(r->kva, 0, ptoa(r->npages));
+		xg_pgstat_add(XG_PG_POOL_DIRTY, xt, r->npages);
+	}
 	for (i = 0; i < r->npages; i++) {
 		vm_page_t m = &r->pages[i];
 
@@ -1064,6 +1073,37 @@ xg_vm_pool_take(int c, vm_memattr_t ma)
 	atomic_store_rel_long(&r->nlive, r->npages);
 	xg_pgstat_add(XG_PG_POOL_TAKE, xt, r->npages);
 	return (&r->pages[0]);
+}
+
+/*
+ * debug.xegfx_vm_dry (off by default): the pool is empty and its thread, which the take has just woken, makes a chunk in
+ * about 46 us, while single pages for the same chunk cost the caller about 190. So the caller looks again for up to
+ * XG_VM_DRY_NS. A thread that does not deliver in that time (memory nearly full, so that its search is long, or no CPU for
+ * it) is not waited for again for XG_VM_DRY_REST_NS, and the callers take single pages as before.
+ */
+#define XG_VM_DRY_NS		200000ull
+#define XG_VM_DRY_REST_NS	50000000ull
+static unsigned long long xg_pool_rest;	/* no waiting before this time */
+
+static vm_page_t
+xg_vm_pool_wait(int c, vm_memattr_t ma)
+{
+	unsigned long long t0 = xg_pgstat_now();
+	vm_page_t m;
+
+	if (ma != VM_MEMATTR_DEFAULT || t0 < __atomic_load_n(&xg_pool_rest, __ATOMIC_RELAXED))
+		return (NULL);
+	do {
+		cpu_spinwait();
+		if ((atomic_load_long(&xg_pool_nclean) != 0 || atomic_load_long(&xg_pool_ndirty) != 0) &&
+		    (m = xg_vm_pool_take(c, ma)) != NULL) {
+			xg_pgstat_add(XG_PG_POOL_WAIT, t0, (u_long)c);
+			return (m);
+		}
+	} while (xg_pgstat_now() - t0 < XG_VM_DRY_NS);
+	__atomic_store_n(&xg_pool_rest, xg_pgstat_now() + XG_VM_DRY_REST_NS, __ATOMIC_RELAXED);
+	xg_pgstat_add(XG_PG_POOL_WAIT, t0, 0);
+	return (NULL);
 }
 
 static void
@@ -1206,6 +1246,10 @@ xg_vm_defaults(void)
 		atomic_store_rel_int(&xg_vm_stretch, 1);
 		printf("xegfx: vm: -xegfxvmstretch: the pages of an object in stretches\n");
 	}
+	if (xg_vm_x_boot_flag("-xegfxvmdry")) {
+		atomic_store_rel_int(&xg_vm_dry, 1);
+		printf("xegfx: vm: -xegfxvmdry: an empty pool is waited for, briefly\n");
+	}
 	if (xg_vm_x_boot_flag("-xegfxnochunk")) {
 		printf("xegfx: vm: -xegfxnochunk: one IOKit allocation per object page, no pool\n");
 		return;
@@ -1258,13 +1302,16 @@ xg_vm_alloc_chunk(vm_object_t object, vm_pindex_t pindex, int req, u_long *np)
 	if (n != NULL && n->pindex < pindex + c)
 		return (NULL);
 	if ((m = xg_vm_pool_take(c, object->memattr)) == NULL) {
-		/* the pool thread was woken by the take above; the caller goes on with single pages meanwhile */
-		if (atomic_load_int(&xg_vm_guard) != 0 && atomic_load_acq_int(&xg_pool_state) == 2 && xg_pool_mb > 0)
-			return (NULL);
-		xt = xg_pgstat_now();
-		m = vm_page_alloc_noobj_contig_domain(0, VM_ALLOC_ZERO, (u_long)c, 0, ~(vm_paddr_t)0, ptoa(c), 0,
-		    object->memattr);
-		xg_pgstat_add(XG_PG_CHUNK_DIRECT, xt, m == NULL ? 0 : (u_long)c);
+		/* the pool thread was woken by the take above; the caller waits for it a moment, or goes on with single pages */
+		if (atomic_load_int(&xg_vm_guard) != 0 && atomic_load_acq_int(&xg_pool_state) == 2 && xg_pool_mb > 0) {
+			if (atomic_load_int(&xg_vm_dry) != 0)
+				m = xg_vm_pool_wait(c, object->memattr);
+		} else {
+			xt = xg_pgstat_now();
+			m = vm_page_alloc_noobj_contig_domain(0, VM_ALLOC_ZERO, (u_long)c, 0, ~(vm_paddr_t)0, ptoa(c), 0,
+			    object->memattr);
+			xg_pgstat_add(XG_PG_CHUNK_DIRECT, xt, m == NULL ? 0 : (u_long)c);
+		}
 	}
 	if (m == NULL)
 		return (NULL);

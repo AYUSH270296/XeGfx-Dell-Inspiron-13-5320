@@ -86,6 +86,11 @@ int main() {
     { Tcon s; XifbAuxBl b = ready(s, e); ok(b.on(s, 0) && s.nits() == b.min && b.min == 10, "turned on at 0: at the lowest level, as i915"); ok(b.set(s, 0) && !s.nits() && !b.late, "0 itself still puts it out"); }
     { Tcon s; XifbAuxBl b = ready(s, e); b.on(s, 200); ok(s.r[0x344] == 0x90, "a panel that claims SDP colorimetry (this one: 57): bit 7 stays as it comes"); s.r[0x344] = 0x10; b.on(s, 200); ok(s.r[0x344] == 0x10, "either way");
       s.off(); b.noSdp = true; b.on(s, 200); ok(s.r[0x344] == 0x10, "with +4: out"); }
+    { Tcon s; XifbAuxBl b = ready(s, e); const unsigned t0 = s.t; ok(b.shade(s) && !s.lit() && !s.nits() && (s.r[0x344] & 0x10) && s.t - t0 <= 40, "no picture yet: ours, dark, and quick");
+      ok(b.on(s, 200) && s.lit() && s.nits() == 200 && !b.again && !b.lost, "then the picture: lit"); }
+    { Tcon s; XifbAuxBl b = ready(s, e); s.done = 80; b.shade(s); s.ms(100); ok(!s.lit(), "dark, and the panel forgot it"); ok(b.on(s, 200) && s.lit(), "the picture lights it all the same"); }
+    { Sink s; s.r[0x340] = 1; s.r[0x341] = 0x10; s.r[0x342] = 1; XifbAuxBl b; b.probe(s, e, 256); s.off(); s.dead = true; s.asked = s.waited = 0; ok(!b.shade(s) && s.waited <= 230 && s.asked <= 30, "a mute panel: once"); }
+    { Sink s; s.r[0x702] = 2; XifbAuxBl b; b.probe(s, e, 256); ok(b.shade(s) && !s.r[0x722], "VESA: dark too"); }
     { Tcon s; s.cap1 = 0x17; XifbAuxBl b = ready(s, e); b.on(s, 200); ok(s.r[0x344] == 0x10, "one that does not claim it: out, as i915"); }
     { Tcon s; XifbAuxBl b = ready(s, e); b.on(s, 200); s.forget = s.t + 1; s.ms(5); b.old = true; b.set(s, 210); ok(!b.late && !s.lit(), "0.3.0's way does not look"); }
     { uint8_t v[600] = {}; memcpy(v, "$VBT", 4); v[0x1c] = 0x30; uint8_t *d = v + 0x30; d[16] = 250; d[18] = 22; d[20] = 22 + 3 + 2 + 3 + 305 - 256; d[21] = 1;

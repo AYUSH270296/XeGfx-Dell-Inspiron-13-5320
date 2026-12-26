@@ -121,6 +121,15 @@ struct XifbAuxBl {
         if (!on) lost++;
         return ok && on;
     }
+    // The panel has its power back and there is no picture for it yet: ours to drive, and dark. One time round and not asked, because
+    // on() comes with the picture and does all of it again. Without it the panel would show what is in memory, at the lowest level.
+    template <class A> bool shade(A &a) {
+        if (kind != NITS || old) return on(a, 0);
+        if (!hello(a, true)) return false;
+        const uint8_t r[4] = { 0, 0, (uint8_t)max, (uint8_t)(max >> 8) }; bool ok = a.wr(0x34a, r, 4) && nits(a, 0);
+        uint8_t c = 0; if (!a.rd(0x344, &c) || !(c & 0x10)) ok &= put(a, 0x344, c | 0x10);
+        level = 0; return ok;
+    }
     // everything a panel that lost its power has to be told again
     template <class A> bool on(A &a, uint32_t v) {
         bool ok = true;

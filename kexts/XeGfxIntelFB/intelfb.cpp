@@ -1121,7 +1121,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         // backlight on after the backlight-on delay (T8): PWM, then the panel's backlight enable
         IOSleep(50);
         if (fBlAux.kind) {                                           // over AUX the other way round: the panel must be lit to take them
-            wr(0xc7204, rd(0xc7204) | 4u); IOSleep(20); blAuxOn(fBlDark ? 0 : s.blduty);
+            wr(0xc7204, rd(0xc7204) | 4u); IOSleep(20); if (fBlDark) { BlAux a; fBlAux.shade(a); } else blAuxOn(s.blduty);
         } else {
             if ((gRestore & 1) && pwmReg()) lostSeq(xifbPwmRestore(lost, fSeqKept, fBlCtl));
             if (!fBlDark) wr(fBlCtl + 8, s.blduty);
@@ -1625,7 +1625,7 @@ private:
         }
         if (fBlPeriod && to == 0) {
             fBlSaved[0] = rd(fBlCtl); fBlSaved[1] = rd(fBlCtl + 4); const bool off = fBlAux.kind && fPanelOff;
-            const uint32_t was = off ? fPnl.blduty : blNow();
+            const uint32_t was = off ? fPnl.blduty : fBlDark ? fBlSaved[2] : blNow();
             if (!off) blSet(0);
             fBlSaved[2] = was; fBlDark = true;
         }

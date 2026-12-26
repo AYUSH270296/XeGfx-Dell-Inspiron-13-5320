@@ -47,13 +47,16 @@ gc6_bye() {
   local st; st=$(gc6_status); [ -n "$st" ] || return 0
   case "$(gc6_value "$st" HeldOff) $(gc6_value "$st" State)" in Yes*|*" lost") ;; *) gc6_yes "desligamento em ordem" "$st";; esac
 }
-# The same for XeGfx's own count: a Mac restarted in order, that drew its desktop for 30 s with the GPU well, did start. Without this a quick
+# The same for XeGfx's own counts: a Mac restarted in order, that drew its desktop for 30 s with the GPU well, did start. Without this a quick
 # restart counted as a failed start, and the next one came up without Metal (issues 17 and 26). The desktop may go a moment before SIGTERM.
+# The display has a count of its own, which its kext clears after 120 s: two quick restarts left it at 2, and the third start had no display driver.
 xe_good=
 xe_bye() {
   [ -n "$xe_good" ] && [ $((SECONDS - xe_good)) -le 60 ] || return 0
-  case "$(nvram xegfx-boot-starts 2>/dev/null | awk -F'\t' '{print $2}')" in ''|%00) return 0;; esac
-  nvram xegfx-boot-starts=%00 2>/dev/null; nvram -s 2>/dev/null; diz "CONFIRMADO, desligamento em ordem com a area de trabalho no XeGfx"
+  local v z=
+  for v in xegfx-boot-starts xeintelfb-starts; do
+    case "$(nvram "$v" 2>/dev/null | awk -F'\t' '{print $2}')" in ''|%00) ;; *) nvram "$v=%00" 2>/dev/null; z="$z $v";; esac; done
+  [ -z "$z" ] || { nvram -s 2>/dev/null; diz "CONFIRMADO, desligamento em ordem com a area de trabalho no XeGfx:$z"; }
 }
 nap() { sleep "$1" & wait $!; }   # a plain sleep would hold the trap back until it ends
 # What is left when the rest of this script is done: a look every 5 s, and every minute after the first 5 (WindowServer may have started again).

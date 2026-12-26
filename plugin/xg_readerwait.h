@@ -16,8 +16,9 @@
 //  - none took over 6 ms to finish in the last half second, waited for or not, and fewer than three are on their way: a loaded GPU must
 //    not make the compositor wait.
 // 262144, off by default: the 6 ms become three quarters of the fastest display's frame (6.2 ms at 120 Hz, 12.5 at 60), which the
-// compositor works out and says, and one late window is not enough: it takes one twice that late, or more than one in four late. With a limit over 7 ms two
-// may be on their way, not three, or the slower windows it lets through could add up to the 30 ms after which the compositor reads anyway. In a
+// compositor works out and says, and one late window is not enough: it takes one far too late, or more than one in four late. A window let through late and
+// those behind it on the same GPU must not add up to the 30 ms after which the compositor reads anyway, so how many may be on their way (nvmtl_rw_most) and how
+// late is forgiven (nvmtl_rw_slow: twice the limit, 15.5 ms at 60 Hz) follow from the limit. In a
 // 3840x2160 desktop one window in ten took over 6 ms, so the app was waiting by itself nearly all the time. NVMTL_READER_LATE=<us>
 // for one process, 0 the fixed 6 ms.
 #ifndef XG_READERWAIT_H
@@ -37,6 +38,7 @@
 #define NVMTL_RW_TELL     50
 #endif
 #define NVMTL_RW_MAX_NS   (30ull * 1000 * 1000)    // the reader's bound per command buffer
+#define NVMTL_RW_SUM_NS   (28ull * 1000 * 1000)    // what one forgiven window and those behind it may add up to
 @interface NVMTLCommandBuffer () { @public NSMutableArray *_rwReads; uint64_t _rwLeftAt, _rwAt; uint32_t _rwId, _rwAsked; BOOL _rwLeaves; } @end
 @interface NVMTLTexture () { @public uint32_t _rwSeen; int8_t _rwLayer; } @end
 static _Atomic unsigned gRwOut, gRwLeft; static _Atomic uint64_t gRwLateUntil;
@@ -132,11 +134,14 @@ static void nvmtl_rw_wait(NVMTLCommandBuffer *cb) {   // before the submit, outs
 
 // The app's side.
 static _Atomic uint64_t gRwLateNs;   // the limit the compositor gave; 0 the fixed one
+// How many layers may be on their way: so many that, each at the limit, they stay under NVMTL_RW_SUM_NS. 0 is the fixed limit.
+static unsigned nvmtl_rw_most(uint64_t limit) { return limit * 2 > NVMTL_RW_SUM_NS ? 1 : limit > 7000000 ? 2 : 3; }
 // Whether the app must wait by itself for a while, from how long each layer took. One late layer adds 3, one in time takes 1 away.
 static int nvmtl_rw_slow(int *score, uint64_t took, uint64_t limit) {
     if (took <= limit) { if (*score > 0) --*score; return 0; }
     *score += 3;
-    if (took <= limit * 2 && *score < 12) return 0;
+    const uint64_t rest = (nvmtl_rw_most(limit) - 1) * limit, room = NVMTL_RW_SUM_NS > rest ? NVMTL_RW_SUM_NS - rest : 0;
+    if (took <= (limit * 2 < room ? limit * 2 : room) && *score < 12) return 0;
     *score = 0; return 1;
 }
 static BOOL nvmtl_rw_told(void) {   // does the compositor wait? Asked four times a second at most.
@@ -164,7 +169,7 @@ static BOOL nvmtl_rw_leave(NVMTLCommandBuffer *cb) {   // at commit, before the 
     const uint64_t now = cb->_rwAt = nvmtl_rw_now();
     static _Atomic unsigned why[3];   // waited for: the compositor said nothing, a late window, enough on their way
     if (key < 2) {
-        const int w = !nvmtl_rw_told() ? 0 : now < atomic_load(&gRwLateUntil) ? 1 : atomic_load(&gRwOut) >= (atomic_load(&gRwLateNs) > 7000000 ? 2 : 3) ? 2 : -1;
+        const int w = !nvmtl_rw_told() ? 0 : now < atomic_load(&gRwLateUntil) ? 1 : atomic_load(&gRwOut) >= nvmtl_rw_most(atomic_load(&gRwLateNs)) ? 2 : -1;
         if (w >= 0) { atomic_fetch_add(&why[w], 1); return NO; }
     }
     atomic_fetch_add(&gRwOut, 1); cb->_rwLeftAt = now; cb->_rwLeaves = YES;

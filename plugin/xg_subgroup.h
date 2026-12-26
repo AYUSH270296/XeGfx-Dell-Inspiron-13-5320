@@ -36,6 +36,13 @@ static inline int xg_spirv_declares(const void *p, size_t n, uint32_t cap)
     }
     return 0;
 }
+// 1 when a cached module may be the other form of a simdgroup_half8x8 product: with groups of 32 the form with cooperative matrices, which
+// Gfx12 refuses; without them the one with shuffles, right for 32 threads only. Both forms share a cache name. The second question also
+// says yes to a kernel that uses half and simd_shuffle by itself: it is translated again, with the same result.
+static inline int xg_spirv_other_width(const void *p, size_t n, int simd32)
+{
+    return simd32 ? xg_spirv_declares(p, n, 6022) : xg_spirv_declares(p, n, 65) && xg_spirv_declares(p, n, 9);
+}
 static inline int xg_builtin_of_subgroup(uint32_t b) { return (b >= 36 && b <= 41) || (b >= 4416 && b <= 4420); }   // size, count, ids, masks
 // Operations over the whole group. The quad ones (365, 366) are not here: a quad is 4 threads at any width.
 static inline int xg_op_of_subgroup(uint32_t op) { return (op >= 333 && op <= 364) || op == 4421 || op == 4422 || (op >= 4428 && op <= 4432); }

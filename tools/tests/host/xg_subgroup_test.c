@@ -33,6 +33,12 @@ int main(int c, char **v)
     start(); OP(17, 6022); OP(14, 0, 1); CHECK(xg_spirv_declares(m, n * 4, 6022) && !xg_spirv_declares(m, n * 4, 6021), "a declared capability");
     start(); OP(14, 0, 1); OP(17, 6022); CHECK(!xg_spirv_declares(m, n * 4, 6022), "after the capabilities end nothing is one");
     start(); OP(17, 6022); OP(14, 0, 1);
+    // a cache entry of a half 8x8 product, read with the switch the other way
+    CHECK(xg_spirv_other_width(m, n * 4, 1) && !xg_spirv_other_width(m, n * 4, 0), "cooperative matrices: only without groups of 32");
+    start(); OP(17, 9); OP(17, 65); OP(14, 0, 1); CHECK(!xg_spirv_other_width(m, n * 4, 1) && xg_spirv_other_width(m, n * 4, 0), "half and shuffles: only with groups of 32");
+    start(); OP(17, 65); OP(14, 0, 1); CHECK(!xg_spirv_other_width(m, n * 4, 1) && !xg_spirv_other_width(m, n * 4, 0), "shuffles of floats serve both");
+    start(); OP(17, 9); OP(14, 0, 1); CHECK(!xg_spirv_other_width(m, n * 4, 1) && !xg_spirv_other_width(m, n * 4, 0), "half alone serves both");
+    start(); OP(17, 6022); OP(14, 0, 1);
     { static uint32_t e[300]; e[0] = 0x31435053u; e[1] = 40; memcpy(e + 12, m, n * 4); CHECK(xg_spirv_declares(e, 48 + n * 4, 6022), "inside a SPC1 entry");
       e[1] = 0xfffffff0u; CHECK(!xg_spirv_declares(e, 48 + n * 4, 6022), "a SPC1 table longer than the entry");
       uint32_t j[2] = { 0x7b7b7b7b, 1 }; CHECK(!xg_spirv_declares(j, 8, 6022), "a reflection record"); }

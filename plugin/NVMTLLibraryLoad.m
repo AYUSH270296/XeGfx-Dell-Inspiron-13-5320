@@ -159,7 +159,7 @@ static nvmtl_tile_rewrite_fn xlate_tile_rewrite;
 // is refused there. The translator has a second form, with shuffles, behind NVMTL_MATRIX8_SHUFFLE. The variable itself would
 // reach a second Metal driver in the same process (NullMoth's, for an NVIDIA card) and every child, so only this translator's own getenv
 // says it is set. The translator and the cache tag stay the same: a new tag makes WindowServer translate everything again
-// at the next login. nvmtl_cache_read leaves out the few entries made in the other form.
+// at the next login. nvmtl_cache_read leaves out the few entries made in the other form, whichever way the switch was turned.
 static int xg_simd32_wanted(void);                                             // nvmtl_vk.c
 static int nvmtl_rebind_import(const void *inside, const char *symbol, void *repl);   // nvmtl_vk.c
 static char *xg_translator_getenv(const char *name) {
@@ -1236,7 +1236,7 @@ static NSData *nvmtl_cache_read(NSString *path) {
         }
         return nil;
     }
-    if (xg_simd32_wanted() && xg_spirv_declares(b, n, 6022)) { free(b); return nil; }   // <wtl/> made with cooperative matrices (xg_translator_getenv): translated again
+    if (nvmtl_vk_vendor() == 0x8086 && xg_spirv_other_width(b, n, xg_simd32_wanted())) { free(b); return nil; }   // <wtl/> made while SIMD groups of 32 were on, or off (xg_translator_getenv): translated again
     return [NSData dataWithBytesNoCopy:b length:n freeWhenDone:YES];
 }
 // 0 on success, else the errno (or -1 when the device was lost and nothing was written)

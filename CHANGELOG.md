@@ -71,7 +71,8 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   but a single window that took over 6 ms gave the wait back to the app for half a second. In a 3840x2160 desktop one in ten takes that long, so the app was waiting by itself nearly all the time.
   The limit is now three quarters of the display's frame (6.2 ms at 120 Hz, 12.5 at 60) and one late window is not enough. On the G15 (3840x2160, 60 Hz, a window with text resized without pause, 4 runs each way
   in one process with the installed WindowServer): 42 -> 49 steps and 40 -> 46 frames per second. With a second window moving at the same time there was no gain and no loss. A program that takes 15 ms or more per frame waits by itself, as before.
-  No wrong picture in the checks between two processes. Not tried yet with the switch on for the whole system.
+  No wrong picture in the checks between two processes. A window forgiven for being late and the ones behind it now stay under the 30 ms after which WindowServer reads anyway: at 60 Hz up to 15.5 ms is forgiven, not 25,
+  and at 48 Hz one window is on its way at a time, not two (`tools/tests/test_reader_late.sh`).
 - **A switch, off, for apps that draw over what their window already held** (524288 of the second number in `xe-live`, read when each app starts). An app's window is linear memory, where drawing costs
   this GPU about four times a tiled image. A window that is cleared first already goes through a tiled image (8192), but one that is only updated did not. It does now, where that pays: the old pixels of the area
   drawn are copied in, and only that area is copied back. Areas do not tell how much is painted, so one command buffer in 8 counts its pixels, and the tiled image is used after two that would gain.
@@ -105,6 +106,7 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   Products of `simdgroup_half8x8` did not build at all, for want of matrix hardware; they are now made of ordinary operations. And three convolution shaders for matrix hardware (`nvconvm3_s`, `m4_s`, `m5_s`) are no longer tried on Intel, so their messages are gone.
   Tested on the G15 (`g15/medir/grupo32.m`, `grupo32-meio.m`): every product right in groups of 32 to 128 threads, and the other compute benches give what they gave. Speed: the same in Apple's blur, Lanczos, median and matrix shaders, and in our nine small shaders from 2% slower (matrix products) to twice as fast (prefix sums).
   On by default: `NVMTL_SIMD32=0` (with `NVMTL_PROCESS_ENV=1`) or 65536 added to the second number in `xe-live` goes back. Shaders are not compiled again after the update.
+  Going back really goes back: a half matrix product cached while the switch was on is translated again, not run at the wrong width (62 of 64 values were wrong).
 - **A release build can time WindowServer's passes**, to see where the GPU's time goes while a window moves: 131072 added to the second number in `xe-live`, which only root can write. Off by default, and it stops by itself after two minutes.
   The log is `nvmtl-passtime-<pid>.log` in WindowServer's temporary folder; `g15/medir/passadas-janela.sh` turns it on, reads it and puts the file back. Until now this needed a development build.
 - **With the HiDPI modes on (`xeintelfbhidpi=1`), System Settings lists the panel's own size twice**: the shrunk 4K desktop and the plain 1x mode, as "low resolution". It showed one line for both,

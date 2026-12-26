@@ -1,5 +1,7 @@
 # Trying a release
 
+English · [简体中文](INSTALL.zh-CN.md)
+
 **Research code.** A panic or a black screen is possible. Keep a way back that does not depend on this driver: your normal OpenCore EFI on the disk, untouched, plus Recovery.
 
 The idea is to keep your daily drivers as they are. The kexts in the zip match only the fake device ID `ffff`, so on a normal boot none of them takes the GPU. A second EFI, on a USB stick, gives the iGPU that ID. No stick, no XeGfx.

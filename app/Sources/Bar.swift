@@ -117,7 +117,7 @@ func barCells(_ i: [BarItem], _ r: Reading) -> [(BarItem, String)] {
     private var bar: Bar { self === BarPrefs.rtx ? .rtx : .shared }
     private init(_ k: String, _ first: [String]) {
         key = k; d.register(defaults: [k + "Every": 5, k + "Colored": false, k + "Items": first])
-        language = d.string(forKey: "language") == "pt" ? "pt" : "en"
+        language = appLanguage
         on = d.bool(forKey: k + "On"); linear = d.bool(forKey: k + "Linear"); colored = d.bool(forKey: k + "Colored")
         colors = d.dictionary(forKey: k + "Colors") as? [String: String] ?? [:]
         every = max(1, d.integer(forKey: k + "Every")); items = d.stringArray(forKey: k + "Items") ?? []

@@ -121,7 +121,7 @@ func asRoot(_ script: String, prompt: String) throws -> String {
     p.waitUntilExit()
     try? (out + err).write(to: supportFolder.appendingPathComponent("install.log"), atomically: true, encoding: .utf8)
     if err.contains("-128") { throw EFIError("Cancelado. Nada mudou.", "Cancelled. Nothing changed.") }
-    guard p.terminationStatus == 0 else { let t = (out + err).split(separator: "\n").suffix(4).joined(separator: "\n"); throw EFIError("Falhou:\n" + t, "It failed:\n" + t) }
+    guard p.terminationStatus == 0 else { let t = (out + err).split(separator: "\n").suffix(4).joined(separator: "\n"); throw EFIError("Falhou:\n\(t)", "It failed:\n\(t)") }
     return out
 }
 

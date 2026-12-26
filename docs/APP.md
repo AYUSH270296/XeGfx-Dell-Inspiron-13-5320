@@ -1,7 +1,7 @@
 # XeGfx Setup: how to use the app
 
 XeGfx Setup is a Mac app for hackintoshes with an Intel GPU. It tells you what suits your Mac, installs and updates the XeGfx driver, prepares
-a test EFI, makes a rescue USB stick, and shows CPU, GPU and memory usage. It needs macOS 13 or later. The language can be English or Portuguese.
+a test EFI, makes a rescue USB stick, and shows CPU, GPU and memory usage. It needs macOS 13 or later. The language can be English, Portuguese or Simplified Chinese (what has no Chinese translation yet shows in English).
 
 **The driver is research code.** It can panic or leave a black screen. Make the [rescue stick](#rescue-usb-stick) before you install or update it.
 

@@ -15,7 +15,7 @@ in [`g15/`](g15/). It continues [gupaixao/xegfx-g15-5530](https://github.com/gup
 - Changes: [CHANGELOG.md](CHANGELOG.md). Downloads: the [releases page](https://github.com/rodgod-rr/XeGfx-intel-drivers/releases)
 - Known problems: [KNOWN-ISSUES.md](KNOWN-ISSUES.md)
 - Installing with the app, XeGfx Setup (also diagnosis, updates, test EFI, rescue stick, monitor): [docs/APP.md](docs/APP.md)
-- Installing by hand, and every boot argument: [docs/INSTALL.md](docs/INSTALL.md)
+- Installing by hand, and every boot argument: [docs/INSTALL.md](docs/INSTALL.md) ([简体中文](docs/INSTALL.zh-CN.md), up to 0.3.0)
 - How it works: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md)
 - Contributing and test reports: [CONTRIBUTING.md](CONTRIBUTING.md)
 

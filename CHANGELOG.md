@@ -12,6 +12,8 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   with the earlier `config.plist` kept beside it. The rescue stick is made with GC6 off.
 - **XeGfx Setup: a Boot-args tab.** The arguments of XeGfx, IntelHybridCores and the NVIDIA kexts in this package, by use (sleep, performance, display 12, display 13, beta, diagnosis and others), each with what it does.
   What does not suit the Mac cannot be turned on. They are applied to the EFI of a USB stick or a copy, with a preview and an undo.
+- **XeGfx Setup in Simplified Chinese**, and [the install guide](docs/INSTALL.zh-CN.md) too: translated and offered by ARMINCHEN789 ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)). The language is chosen in the window.
+  A text without a translation shows in English, and `python3 -I app/tools/texts.py` lists them; the report stays in English.
 - **XeGfx Setup: the menu bar comes back after a restart.** The choice was kept, but nothing opened the app at login unless a separate option was found and turned on.
   Turning the bar on now does it; it can be turned off in both tabs.
 - **XeGfx Setup: IntelHybridCores is offered on macOS 26 only.** The build in the app does not start on macOS 15, where it was offered too ([#13](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/13)).

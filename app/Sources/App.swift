@@ -90,7 +90,7 @@ struct MainView: View {
                     Picker("", selection: $nav.tab) { Text(L("Este Mac", "This Mac")).tag(0); Text(L("Instalar", "Install")).tag(3); Text("Boot-args").tag(6); Text("Monitor").tag(1); Text(L("Barra de menus", "Menu bar")).tag(2); if hasMux { Text("Mux Switch").tag(5) }; Text(L("Créditos", "Credits")).tag(4) }
                         .pickerStyle(.segmented).labelsHidden().frame(maxWidth: hasMux ? 610 : 520)
                     Spacer(minLength: 0)
-                    Picker("", selection: $prefs.language) { Text("English").tag("en"); Text("Português").tag("pt") }.labelsHidden().frame(width: 112).accessibilityLabel("Language")
+                    Picker("", selection: $prefs.language) { ForEach(languages, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().frame(width: 112).accessibilityLabel("Language")
                 }.padding(.horizontal, 12).padding(.vertical, 10)
                 switch nav.tab { case 1: MonitorView().id(prefs.language); case 2: BarSettings(); case 3: InstallView(d: d); case 4: CreditsView().id(prefs.language); case 5: MuxView(); case 6: ArgsView(machine: d.machine); default: ScrollView { content(d).padding(20) } }
             } else {

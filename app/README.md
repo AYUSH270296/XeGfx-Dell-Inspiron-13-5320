@@ -28,7 +28,7 @@ administrator password.
   window is visible. Intel GPU usage needs XeGfx 0.2.0 or later.
 - Boot-args: the arguments of XeGfx, IntelHybridCores and the NVIDIA kexts by use, with what each does; applied to a USB stick or a copy, with undo.
 - Menu bar: choose what is shown, all together in two rows or each item on its own. Each name can have its own colour. Click for the monitor, right click for the menu. With the bar on it opens at login, which can be turned off.
-- English by default; Portuguese can be chosen in the window.
+- English by default; Portuguese and Simplified Chinese can be chosen in the window. A text without a Chinese translation shows in English: `python3 -I tools/texts.py` lists them. Chinese translation by ARMINCHEN789.
 - Files, in `~/Library/Application Support/XeGfx Setup`: `report.txt` (always) and `machine.json` (only when no check failed).
 - The app uploads nothing. "Send report" shows the whole text, copies it and opens the GitHub form; you paste, read and publish it.
 - Serial numbers, UUIDs, addresses, user and computer names are taken out.

@@ -263,6 +263,22 @@ try! turn(true); let was6 = (conf(), names()), kept = go + "/config.before-nvidi
 t("gc6 EFI: turning off that fails at the end stays on", !cut6 && conf() == was6.0 && names() == was6.1); try! turn(false)
 try! fm.createDirectory(atPath: go + "/nvidia-gc6.json", withIntermediateDirectories: true); let half = (try? turn(true)) != nil
 t("gc6 EFI: failed halfway: nothing stays behind", !half && conf() == ro && names() == clean6)
+
+// the third language: nothing here is written to the preferences
+func speak(_ l: String) { UserDefaults.standard.setVolatileDomain(["language": l], forName: UserDefaults.argumentDomain) }
+let zhFile = NSDictionary(contentsOfFile: fm.currentDirectoryPath + "/zh-Hans.strings") as? [String: String] ?? [:]
+t("zh: the file reads", zhFile.count > 200 && !zhFile.values.contains("")); chinese = zhFile
+speak("zh"); let old9 = "1.0", new9 = "2.0"
+t("zh: a text", L("Instalar", "Install") == "安装" && Loc("nenhum", "none").shown == "无" && numberLocale.identifier.hasPrefix("zh"))
+t("zh: without a translation, in English", L("x", "No such text \(new9)") == "No such text 2.0" && Loc("x", "No such text").shown == "No such text")
+chinese["Replace \u{25}@ \u{25}@ with \u{25}@"] = "用 %3$@ 替换 %1$@ %2$@"; chinese["Copy \u{25}@"] = "拷贝 %@"; chinese["Lose \u{25}@"] = "丢失"; chinese["Twice \u{25}@"] = "%1$@ %2$@"; chinese["Empty"] = ""
+t("zh: values moved", L("x", "Replace \("A") \(old9) with \(new9)") == "用 2.0 替换 A 1.0" && L("x", "Copy \("50%@")") == "拷贝 50%@")
+t("zh: a value that is a text", L("x", "Copy \(Loc("Memória", "Memory").e)") == "拷贝 内存")
+t("zh: values that do not match, or an empty one, in English", L("x", "Lose \(1)") == "Lose 1" && L("x", "Twice \(1)") == "Twice 1" && L("x", "Empty") == "Empty")
+let sum9 = Loc("Pôr ", "Add ") + "a.kext"; t("zh: joined texts", sum9.shown == "添加 a.kext" && sum9.e == "Add a.kext" && sum9.p == "Pôr a.kext")
+t("zh: the report and the JSON stay in English", String(decoding: try! JSONEncoder().encode([sum9]), as: UTF8.self) == "[\"Add a.kext\"]" && !machineJSON(d).contains { $0 >= 0xE4 && $0 <= 0xE9 })
+speak("pt"); t("zh: Portuguese as before", L("Instalar", "Install") == "Instalar" && sum9.shown == "Pôr a.kext"); speak("xx"); t("zh: an unknown language is English", L("Instalar", "Install") == "Install" && sum9.shown == "Add a.kext")
+UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
 try? fm.removeItem(atPath: gt)
 for f in [mt, mt + ".a"] { try? fm.removeItem(atPath: f) }
 exit(bad == 0 ? 0 : 1)

@@ -7,7 +7,7 @@ import DiskArbitration
 /// What is changed for XeGfx follows docs/INSTALL.md of the XeGfx repository.
 
 struct EFIOptions { var video = false, cores = false, nvidiaOff = false, nvidiaPath: String?, args: [String] = [], remove: Set<String> = [], kexts: [Dropped] = [], rescue = false, anchor = false, amfi = AMFIStep.notYet }
-struct EFIError: Error { let text: Loc; init(_ p: String, _ e: String) { text = Loc(p, e) } }
+struct EFIError: Error { let text: Loc; init(_ p: String, _ e: Key) { text = Loc(p, e) } }
 struct EFIPlan { var config: Data, changes: [Loc], copyCores: Bool, args: [String], kexts: [Dropped] = [], copyRescue = false }   // kexts: the folders to copy
 
 let appleGUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82"

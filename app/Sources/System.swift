@@ -2,20 +2,46 @@ import Foundation
 import IOKit
 
 let appVersion = "0.3.1"
-/// English unless the user chose Portuguese in the app.
-var pt: Bool { UserDefaults.standard.string(forKey: "language") == "pt" }
-var numberLocale: Locale { Locale(identifier: pt ? "pt_BR" : "en_US") }
-func L(_ p: String, _ e: String) -> String { pt ? p : e }
-/// Text kept in both languages: the window shows the user's, the report and the JSON are always in English.
+/// English unless the user chose another one in the app. Portuguese is in the sources, beside the English; Chinese is in lang/zh-Hans.strings.
+let languages = [("en", "English"), ("pt", "Português"), ("zh", "简体中文")]
+var appLanguage: String { let s = UserDefaults.standard.string(forKey: "language"); return languages.first { $0.0 == s }?.0 ?? "en" }
+var pt: Bool { appLanguage == "pt" }
+var numberLocale: Locale { Locale(identifier: ["pt": "pt_BR", "zh": "zh_Hans_CN"][appLanguage] ?? "en_US") }
+/// The Chinese texts, by their English one. One that is not there, or is empty, shows in English.
+var chinese: [String: String] = Bundle.main.url(forResource: "zh-Hans", withExtension: "strings").flatMap { NSDictionary(contentsOf: $0) as? [String: String] } ?? [:]
+/// An English text that is also the key of its translation: what the app puts in it is %@ there, so a translation can move it (%2$@ ... %1$@).
+struct Key: ExpressibleByStringInterpolation {
+    struct Parts: StringInterpolationProtocol {
+        var key = "", text = "", values: [String] = []
+        init(literalCapacity: Int, interpolationCount: Int) {}
+        mutating func appendLiteral(_ s: String) { key += s; text += s }
+        mutating func appendInterpolation<T>(_ v: T) { let s = "\(v)"; key += "%@"; text += s; values.append(s) }
+    }
+    let key: String, text: String, values: [String]
+    init(stringLiteral s: String) { key = s; text = s; values = [] }
+    init(stringInterpolation i: Parts) { key = i.key; text = i.text; values = i.values }
+    var zh: String {
+        guard let t = chinese[key], !t.isEmpty else { return text }
+        var o = "", rest = t[...], n = 0
+        while let r = rest.range(of: "%([0-9]+[$])?@", options: .regularExpression) {
+            let i = Int(rest[r].dropFirst().dropLast(2)).map { $0 - 1 } ?? n; n += 1
+            guard values.indices.contains(i) else { return text }
+            o += rest[..<r.lowerBound] + (chinese[values[i]] ?? values[i]); rest = rest[r.upperBound...]
+        }
+        return n == values.count ? o + rest : text
+    }
+}
+func L(_ p: String, _ e: Key) -> String { switch appLanguage { case "pt": return p; case "zh": return e.zh; default: return e.text } }
+/// Text kept in every language: the window shows the user's, the report and the JSON are always in English.
 struct Loc: Codable, ExpressibleByStringInterpolation {
-    var p: String, e: String
-    init(_ p: String, _ e: String) { self.p = p; self.e = e }
-    init(_ s: String) { p = s; e = s }
+    var p: String, e: String, z: String
+    init(_ p: String, _ e: Key) { self.p = p; self.e = e.text; z = e.zh }
+    init(_ s: String) { p = s; e = s; z = s }
     init(stringLiteral s: String) { self.init(s) }
     init(from d: Decoder) throws { self.init(try d.singleValueContainer().decode(String.self)) }
     func encode(to c: Encoder) throws { var s = c.singleValueContainer(); try s.encode(e) }
-    var shown: String { pt ? p : e }
-    static func + (a: Loc, b: Loc) -> Loc { Loc(a.p + b.p, a.e + b.e) }
+    var shown: String { switch appLanguage { case "pt": return p; case "zh": return z; default: return e } }
+    static func + (a: Loc, b: Loc) -> Loc { var r = a; r.p += b.p; r.e += b.e; r.z += b.z; return r }
 }
 
 // MARK: reading, never writing

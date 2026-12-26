@@ -1,11 +1,12 @@
 #!/bin/bash
-# The GC6 part of tools/report.sh with a pretended NVRM: what it shows, and that nothing personal gets out. Nothing on this machine is changed.
+# tools/report.sh with a pretended NVRM: what its GC6 part shows, and that nothing personal gets out, whatever the Mac is called. Nothing on this machine is changed.
 set -u
 R=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir "$T/bin"; bad=0
 stub() { printf '#!/bin/bash\nT=%s\n%s\n' "$T" "$2" > "$T/bin/$1"; chmod 755 "$T/bin/$1"; }
 stub ioreg 'case "$*" in *NVRMGC6Status*) cat "$T/status" 2>/dev/null;; *NVRMGpuPowerProvider*) cat "$T/owner" 2>/dev/null;; *IOPCIDevice*) echo "      \"vendor-id\" = <$(cat "$T/vendor")>";; esac'
-stub sysctl 'case "$*" in "-n kern.bootargs") echo "keepsyms=1 nvrmgc6=1 serial=C02SECRET nvregdwords=A=1;B=2 -nvoff";; -a) echo "debug.nvrm_gc6_x: 3";; esac'
+stub sysctl 'case "$*" in "-n kern.bootargs") echo "keepsyms=1 nvrmgc6=1 serial=C02SECRET nvregdwords=A=1;B=2 -nvoff";; "-n hw.model") echo MacBookPro16,1;; "-n machdep.cpu.brand_string") cat "$T/cpu" 2>/dev/null;; -a) echo "debug.nvrm_gc6_x: 3";; esac'
 stub nvram 'printf "nvrm-gc6-starts\t%%01\n"'
+stub hostname 'cat "$T/host" 2>/dev/null'; stub id 'cat "$T/user" 2>/dev/null || /usr/bin/id "$@"'
 for c in kmutil sw_vers; do stub $c :; done; stub system_profiler '[ ! -f "$T/status" ] || sed -i "" "s/\"gc6\"/\"active\"/" "$T/status"   # wakes the GPU'
 sed -e "s#^export PATH=.*#export PATH=$T/bin:/usr/bin:/bin:/usr/sbin:/sbin#" -e "s#/Library/#$T/Library/#g" "$R/tools/report.sh" > "$T/report.sh"
 L=$T/Library/XeGfx-G15; mkdir -p "$L/logs/1" "$T/Library/Extensions/NVRM.kext/Contents/MacOS"; echo "x NVRMGC6Status" > "$T/Library/Extensions/NVRM.kext/Contents/MacOS/NVRM"; echo "nvrm-gc6-starts" > "$L/guarda.sh"
@@ -22,4 +23,10 @@ has "another owner" 'power switched by: OwnFan'; has "the guard's word" 'guard: 
 no "no serial" C02SECRET; no "no user" "$(id -un)"; no "no UUID" A1B2C3D4
 rm "$T/status" "$T/owner"; bash "$T/report.sh" > "$T/out" 2>&1; has "a driver that says nothing" 'status: none'; no "nobody else" 'power switched by'
 echo 86800000 > "$T/vendor"; bash "$T/report.sh" > "$T/out" 2>&1; no "no NVIDIA GPU, no section" GC6
+# the name of the Mac and of its user: none, very short, a word that is also part of a model, and one with a dot
+rep() { printf %s "$1" > "$T/host"; printf %s "$2" > "$T/user"; echo "$3" > "$T/cpu"; bash "$T/report.sh" > "$T/out" 2>&1; }
+rep "" ann "x"; has "a Mac without a name still reports" 'model    MacBookPro16,1 | x'
+rep Mac ann "Mac Mac MAC. ann Ann, anna Mac"; has "a Mac called Mac" 'model    MacBookPro16,1 | <host> <host> <host>. <user> <user>, anna <host>'
+rep a.b-c x9 "a.b-c a-b-c x9"; has "a dot is a dot or like one, two letters stay" '| <host> <host> x9'
+rep Mac ann "00:11:22:33:44:55 /Users/ann/x"; has "the other marks stay whole" '| <mac> /Users/<user>/x'
 [ "$bad" = 0 ] && echo "all ok"; exit $bad

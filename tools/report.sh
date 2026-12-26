@@ -3,6 +3,9 @@
 # Only named fields are printed, and the result is filtered for UUIDs, MAC addresses, the user and the host name.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 s() { sysctl -n "$1" 2>/dev/null; }
+# As in the app: a name goes out as a whole word only, in any case, and not at all when it has less than 3 letters (a Mac called "Mac" is not MacBookPro16,1).
+# Twice, because two names in a row share the character between them.
+name() { [ ${#1} -gt 2 ] || return 0; local n; n=$(printf %s "$1" | sed 's/[^A-Za-z0-9-]/./g'); n="s/(^|[^A-Za-z0-9])$n([^A-Za-z0-9]|\$)/\\1<$2>\\2/gI"; echo "$n;$n"; }
 G=$(ioreg -r -k NVRMGC6Status -d1 -w0 2>/dev/null | sed -n 's/.*"NVRMGC6Status" = {\(.*\)}.*/\1/p' | head -1)   # first of all: system_profiler below can wake the NVIDIA GPU
 {
 echo "model    $(s hw.model) | $(s machdep.cpu.brand_string)"
@@ -25,5 +28,5 @@ if ioreg -r -c IOPCIDevice -d1 -w0 2>/dev/null | grep '"vendor-id" = <de100000>'
 fi
 echo "counters"; sysctl -a 2>/dev/null | grep -E '^debug\.(xegfx|nvaccel|nvrm)_' | grep -vE '^debug\.xegfx_log' | awk '{ print substr($0, 1, /^debug\.xegfx_(eb|pages):/ ? 2200 : 200) }' | sed 's/^/  /'
 echo "log (last 150 lines)"; sysctl -b debug.xegfx_log 2>/dev/null | tr -d '\000' | tail -150 | sed 's/^/  /'
-} | sed -E -e 's/[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/<uuid>/g' -e 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/<mac>/g' -e 's#/Users/[^/ ]+#/Users/<user>#g' \
-  -e "s/$(id -un)/<user>/g" -e "s/$(hostname -s | sed 's/[^A-Za-z0-9-]/./g')/<host>/g"
+} | sed -E -e "$(name "$(id -un)" user)" -e "$(name "$(hostname -s)" host)" \
+  -e 's/[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}/<uuid>/g' -e 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/<mac>/g' -e 's#/Users/[^/ ]+#/Users/<user>#g'

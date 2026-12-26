@@ -773,6 +773,11 @@ fn next_inline_ordinal(source: &str) -> usize {
     next
 }
 
+/// The module without the internal functions nothing reaches. None when its functions could not be read.
+pub(super) fn drop_unreferenced_internal_functions(ll: &str) -> Option<String> {
+    Some(render(&drop_dead_internal_functions(parse_items(ll)?), ll.ends_with('\n')))
+}
+
 fn drop_dead_internal_functions(items: Vec<Item>) -> Vec<Item> {
     let internal_names: Vec<String> = items
         .iter()
@@ -1868,6 +1873,28 @@ out:
     }
 
     #[test]
+    fn a_phi_of_one_value_that_names_another_such_phi_ends_at_the_last_value() {
+        let mut f = FuncBlock {
+            header: "define void @k(float %x) {".to_string(),
+            body: "a:
+  br label %b
+b:
+  %p = phi float [ %x, %a ]
+  br label %c
+c:
+  %q = phi float [ %p, %b ]
+  %r = fmul float %q, %q
+  ret void"
+                .lines()
+                .map(str::to_string)
+                .collect(),
+        };
+        assert!(fold_single_value_phis_in(&mut f));
+        let text = f.body.join("\n");
+        assert!(text.contains("%r = fmul float %x, %x") && !text.contains("phi"), "{text}");
+    }
+
+    #[test]
     fn a_phi_of_one_value_from_every_edge_becomes_that_value_and_a_real_merge_stays() {
         let mut f = FuncBlock {
             header: "define void @k(ptr addrspace(2) %buf, i32 %n) {".to_string(),
@@ -2330,6 +2357,18 @@ fn fold_single_value_phis_in(f: &mut FuncBlock) -> bool {
         if map.is_empty() {
             break;
         }
+        // one phi of the map can name another: both lines go, so a use of the first has to end at the last one's value
+        let map: HashMap<String, String> = map
+            .iter()
+            .map(|(name, value)| {
+                let mut value = value;
+                for _ in 0..map.len() {
+                    let Some(next) = map.get(value) else { break };
+                    value = next;
+                }
+                (name.clone(), value.clone())
+            })
+            .collect();
         let empty = HashMap::default();
         let body = std::mem::take(&mut f.body);
         f.body = body

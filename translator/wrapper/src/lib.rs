@@ -216,7 +216,17 @@ fn translate_one_here(ll: &str, st: Stage) -> Result<Vec<u8>, String> {
 fn translate_with_pointer_retry(
     ll: &str, translate: impl Fn(&str) -> Result<Vec<u8>, String>,
 ) -> Result<Vec<u8>, String> {
-    match translate(ll) {
+    let first = translate(ll);
+    // A module of several megabytes that picks one of its many instances by function constants is cut to that instance
+    // before the retries below: they inline every call, and with all the instances in it that took minutes (MPSNDArray's
+    // 4x4 product). A module that translated as written, or a smaller one, never gets here.
+    if first.is_err() {
+        if let Some(pruned) = metal2vulkan::prune_large_module(ll) {
+            dump_retry_ll(&pruned);
+            return translate_with_pointer_retry(&pruned, translate);
+        }
+    }
+    match first {
         Ok(v) => Ok(v),
         // A future loop-edge pointer load can refer to the same immutable local
         // object field as an earlier load. Before scalar replacement its source

@@ -22,7 +22,7 @@ fn parse_global_name(s: &str) -> Option<String> {
 }
 
 #[derive(Clone, Debug)]
-enum StaticValue {
+pub(super) enum StaticValue {
     Bool(bool),
     Int(u64),
     Vector(Vec<u64>),
@@ -335,7 +335,7 @@ fn signed_of(value: u64, width: u32) -> i64 {
     ((value << shift) as i64) >> shift
 }
 
-fn eval_static_rhs(
+pub(super) fn eval_static_rhs(
     rhs: &str,
     env: &HashMap<String, StaticValue>,
     globals: &HashMap<String, StaticValue>,
@@ -1058,6 +1058,15 @@ fn replace_local(text: &str, name: &str, literal: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+// The values the static initializer leaves behind that come from function constants.
+pub(super) fn static_init_foldable_values(ll: &str) -> HashMap<String, StaticValue> {
+    let foldable = static_init_foldable_global_values(ll);
+    if foldable.is_empty() {
+        return HashMap::default();
+    }
+    static_init_global_values(ll).into_iter().filter(|(name, _)| foldable.contains_key(name)).collect()
 }
 
 pub(crate) fn fold_static_init_struct_fields(ll: &str) -> Option<String> {

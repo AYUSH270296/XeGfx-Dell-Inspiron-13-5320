@@ -265,6 +265,11 @@ pub(crate) fn requires_device_address_model_for_source(
         .is_ok_and(|parsed| emit_tiers::requires_device_address_model(&parsed))
 }
 
+/// See inline::drop_unreferenced_internal_functions.
+pub(crate) fn drop_unreferenced_internal_functions(ll: &str) -> Option<String> {
+    inline::drop_unreferenced_internal_functions(ll)
+}
+
 /// See inline::inline_and_forward_object_fields: the retry form of a module that failed as written.
 pub(crate) fn inline_and_forward_object_fields(san_ll: &str) -> Option<String> {
     inline::inline_and_forward_object_fields(san_ll)

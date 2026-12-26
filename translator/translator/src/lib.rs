@@ -1865,6 +1865,12 @@ entry:
     }
 }
 
+/// A very large module cut down to what its function constants select, for its next try (see meta::prune). None when it is
+/// not large or the constants decide none of its branches.
+pub fn prune_large_module(ll: &str) -> Option<String> {
+    meta::prune_large_module(ll)
+}
+
 /// The retry form of an AIR module that failed as written: every internal call inlined and pointer fields of local objects
 /// forwarded (see native::inline). None when it would not change the module.
 pub fn inline_and_forward_object_fields(ll: &str) -> Option<String> {

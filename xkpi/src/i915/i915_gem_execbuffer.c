@@ -1040,9 +1040,10 @@ static int eb_validate_vmas(struct i915_execbuffer *eb)
 		if (!i915_vma_is_bound(vma, I915_VMA_BIND_MASK))	/* <wtl/> */
 			__atomic_fetch_add(&xg_eb_binds, 1, __ATOMIC_RELAXED);	/* <wtl/> */
 		err = eb_pin_vma(eb, entry, ev);
-		xg_eb_mark(9, &xt);	/* <wtl/> */
-		if (err == -EDEADLK)
+		if (err == -EDEADLK) {
+			xg_eb_mark(9, &xt);	/* <wtl/> */
 			return err;
+		}
 
 		if (!err) {
 			if (entry->offset != i915_vma_offset(vma)) {
@@ -1055,20 +1056,24 @@ static int eb_validate_vmas(struct i915_execbuffer *eb)
 			list_add_tail(&ev->bind_link, &eb->unbound);
 			if (drm_mm_node_allocated(&vma->node)) {
 				err = i915_vma_unbind(vma);
-				if (err)
+				if (err) {
+					xg_eb_mark(9, &xt);	/* <wtl/> */
 					return err;
+				}
 			}
 		}
 
 		/* Reserve enough slots to accommodate composite fences */
 		err = dma_resv_reserve_fences(vma->obj->base.resv, eb->num_batches);
-		xg_eb_mark(10, &xt);	/* <wtl/> */
-		if (err)
+		if (err) {
+			xg_eb_mark(9, &xt);	/* <wtl/> */
 			return err;
+		}
 
 		GEM_BUG_ON(drm_mm_node_allocated(&vma->node) &&
 			   eb_vma_misplaced(&eb->exec[i], vma, ev->flags));
 	}
+	xg_eb_mark(9, &xt);	/* <wtl> once for the whole loop: two clock reads a buffer cost ~10 us a call </wtl> */
 
 	if (!list_empty(&eb->unbound)) {
 		err = eb_reserve(eb);

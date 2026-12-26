@@ -15,7 +15,7 @@ typedef unsigned int u_int; typedef unsigned long u_long, vm_paddr_t, vm_pindex_
 #define ptoa(x) ((u_long)(x) << 12)
 #undef PAGE_SIZE
 #define PAGE_SIZE 4096ul
-enum { VM_ALLOC_WAITFAIL = 4, VM_ALLOC_WIRED = 32, VM_ALLOC_ZERO = 64, VM_ALLOC_SBUSY = 128, VM_ALLOC_NOFREE = 1024 };
+enum { VM_ALLOC_NOWAIT = 1, VM_ALLOC_WAITOK = 2, VM_ALLOC_WAITFAIL = 4, VM_ALLOC_NOBUSY = 8, VM_ALLOC_IGN_SBUSY = 16, VM_ALLOC_NOCREAT = 256, PG_ZERO = 2, VM_ALLOC_WIRED = 32, VM_ALLOC_ZERO = 64, VM_ALLOC_SBUSY = 128, VM_ALLOC_NOFREE = 1024 };
 enum { OBJT_SWAP = 1, OBJ_UNMANAGED = 1, PG_FICTITIOUS = 1, VPO_UNMANAGED = 4, VM_PAGE_BITS_ALL = 0xff, XG_RUN_PAGES = 1, XG_RUN_FICT };
 #define VPRC_OBJREF 0x80000000u
 #define VPB_UNBUSIED 1u
@@ -36,14 +36,22 @@ static struct xg_vm_run *xg_vm_run_find(u_long pa) { u_long i = (pa >> 16) - 1; 
 static void xg_vm_run_destroy(struct xg_vm_run *r) { if (r->dead) panic("run destroyed twice"); r->dead = true; destroyed++; }
 static vm_page_t xg_vm_pool_take(int c, int ma) { (void)ma; return run(c)->pages; }
 static vm_page_t vm_page_alloc_noobj_contig_domain(int d, int req, u_long n, u_long lo, u_long hi, u_long al, u_long bd, int ma) { (void)d; (void)req; (void)lo; (void)hi; (void)al; (void)bd; (void)ma; return run((int)n)->pages; }
-static int put(struct tree *t, vm_page_t m) { inserts++; if (t->at[m->pindex]) panic("index %lu is taken", m->pindex); if (left == 0) return 12; if (left > 0) left--; t->at[m->pindex] = m; return 0; }
+static int locked = 1, waits, back;	/* back: the wait after which there is memory again */
+static int put(struct tree *t, vm_page_t m) { inserts++; if (!locked) panic("the tree changed without the lock"); if (inserts > 1000) panic("tries for ever with the lock held"); if (t->at[m->pindex]) panic("index %lu is taken", m->pindex); if (left == 0) return 12; if (left > 0) left--; t->at[m->pindex] = m; return 0; }
 #define vm_radix_insert(t, m) put(t, m)
 #define vm_radix_iter_insert(p, m) put((p)->t, m)
 static vm_page_t vm_radix_lookup_ge(struct tree *t, u_long i) { for (; i < N; i++) if (t->at[i]) return t->at[i]; return NULL; }
 #define pctrie_iter_reset(p) ((p)->resets++)
-#define VM_OBJECT_WLOCK(o) ((void)0)
-#define VM_OBJECT_WUNLOCK(o) ((void)0)
-#define vm_wait(o) ((void)0)
+#define VM_OBJECT_ASSERT_WLOCKED(o) do { if (!locked) panic("not locked"); } while (0)
+#define VM_OBJECT_WLOCK(o) do { if (locked) panic("locked twice"); locked = 1; } while (0)
+#define VM_OBJECT_WUNLOCK(o) do { if (!locked) panic("unlocked twice"); locked = 0; } while (0)
+#define vm_wait(o) do { if (locked) panic("waits with the lock held"); if (++waits == back) left = -1; } while (0)
+#define vm_radix_iter_lookup(p, i) ((p)->t->at[i])
+#define xg_vm_trybusy(m, f) (1)
+#define xg_vm_grab_sleep(o, m, i, f) (0)
+#define pmap_zero_page(m) ((void)0)
+#define xg_vm_sunbusy(m) ((void)(m))
+#define vm_page_xunbusy(m) ((m)->busy_lock = VPB_UNBUSIED)
 #define xg_vm_wire(m) ((m)->ref_count++)
 static void xg_vm_page_release(vm_page_t m);
 static void vm_page_free(vm_page_t m) { if (m->object) panic("a page still in its object freed here"); xg_vm_page_release(m); }
@@ -65,4 +73,10 @@ int main(void) {
 		is("the block is whole", k, o.resident_page_count, 16);
 		for (int i = 0; i < 16; i++) { vm_page_t p = o.rtree.at[16 + i]; o.rtree.at[16 + i] = NULL; xg_vm_remove_done(p); xg_vm_page_release(p); }
 		is("all runs back", k, destroyed, nruns); is("none left in the object", k, o.resident_page_count, 0); }
+	/* no memory for the node of the first page: who may wait does so without the lock, and gets the page when there is memory */
+	for (int c = 1; c <= 16; c += 15) for (int w = 1; w <= 3; w++) { static struct vm_object o; xg_vm_chunk = c;
+		for (int f = 0; f < 3; f++) { memset(&o, 0, sizeof o); o.type = OBJT_SWAP; o.size = N; struct pctrie_iter it = { &o.rtree, 0 }; nruns = destroyed = inserts = waits = left = 0; back = w;
+			vm_page_t m = vm_page_grab_iter(&o, 16, f == 0 ? VM_ALLOC_WIRED : f == 1 ? VM_ALLOC_NOWAIT : VM_ALLOC_WAITFAIL, &it);
+			is("grab: the page", w, m != NULL, f == 0); is("grab: waits", w, waits, f == 0 ? w : f == 1 ? 0 : 1); is("grab: the lock is held again", w, locked, 1);
+			is("grab: the iterator starts again", w, it.resets, f == 0 ? w + (c > 1) : f == 1 ? 0 : 1); is("grab: pages in the object", w, o.resident_page_count, f == 0 ? c : 0); is("grab: runs back", w, destroyed, f == 0 ? w : 1); } }
 	printf("%s: %d checks\n", bad ? "FAILED" : "ok", checks); return bad != 0; }

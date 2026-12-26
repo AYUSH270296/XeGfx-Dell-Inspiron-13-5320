@@ -119,6 +119,8 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **`instalar.sh mux-voltar` no longer puts old NVIDIA kexts over a NullMoth updated since `mux`.** It says so and changes nothing.
 - **A kernel panic when memory runs out while an app takes GPU memory is gone** ("chunk page ... of an empty block is taken"). It was found by reading the code, nobody reported it. The pages that did not fit go back, and are asked for again one by one.
   Tested outside the kernel with the memory ending at each of the 16 pages (`tools/tests/test_xg_chunk.sh`).
+  In the same case, but at the first page, the driver tried again for ever with a lock held; now it lets the lock go and waits for memory. Also found by reading, never seen.
+- **`debug.xegfx_eb` reads the clock once per submission for the loop over the buffers, not twice per buffer.** Its cost was in every frame, by an estimate of ours about 10 µs. `r_pin` is now the whole loop and `r_fences` stays at 0, so compare `r_pin` with `r_pin` + `r_fences` of older versions.
 - **With VT-d on, XeGfx looks at the iGPU's own unit instead of warning that it will not work.** The warning was wrong for most laptops: they describe the iGPU in a unit of its own, and macOS leaves that one alone.
   When the iGPU's memory addresses are translated, which XeGfx does not support, it now stops before starting the GPU and says what to change (`DisableIoMapper`, or VT-d in the BIOS); `-xegfxvtd` starts it anyway.
   Read in Apple's code and tested with tables made for it (`tools/tests/test_xg_dmar.sh`); **not tried yet on a Mac with VT-d on**.

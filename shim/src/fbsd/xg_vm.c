@@ -1294,6 +1294,19 @@ xg_vm_chunk_fill(vm_object_t object, vm_page_t m, vm_pindex_t pindex, u_long np)
 	return (np);
 }
 
+/* no memory for the page or for its node in the tree: WAITFAIL drops the lock and waits, and the caller looks the page up again */
+static void
+xg_vm_alloc_wait(vm_object_t object, int req, struct pctrie_iter *pages)
+{
+	if ((req & VM_ALLOC_WAITFAIL) == 0)
+		return;
+	VM_OBJECT_WUNLOCK(object);
+	vm_wait(object);
+	VM_OBJECT_WLOCK(object);
+	if (pages != NULL)
+		pctrie_iter_reset(pages);
+}
+
 /* a new zero-filled page at pindex; the object is write locked, WAITFAIL may drop it to wait */
 static vm_page_t
 xg_vm_alloc_obj(vm_object_t object, vm_pindex_t pindex, int req, struct pctrie_iter *pages)
@@ -1309,13 +1322,7 @@ xg_vm_alloc_obj(vm_object_t object, vm_pindex_t pindex, int req, struct pctrie_i
 		xg_pgstat_add(XG_PG_PAGE_SINGLE, x1, m == NULL ? 0 : 1);
 	}
 	if (m == NULL) {
-		if ((req & VM_ALLOC_WAITFAIL) != 0) {
-			VM_OBJECT_WUNLOCK(object);
-			vm_wait(object);
-			VM_OBJECT_WLOCK(object);
-			if (pages != NULL)
-				pctrie_iter_reset(pages);
-		}
+		xg_vm_alloc_wait(object, req, pages);
 		return (NULL);
 	}
 	m->busy_lock = VPB_CURTHREAD_EXCLUSIVE;
@@ -1325,6 +1332,7 @@ xg_vm_alloc_obj(vm_object_t object, vm_pindex_t pindex, int req, struct pctrie_i
 		for (u_long i = 1; i < np; i++)
 			xg_vm_page_release(m + i);	/* never entered the object: only drop them from the run */
 		vm_page_free(m);
+		xg_vm_alloc_wait(object, req, pages);	/* or vm_page_grab_iter tries again at once, for ever, with the lock held */
 		return (NULL);
 	}
 	if (np > 1) {

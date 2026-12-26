@@ -1,11 +1,11 @@
 #!/bin/bash
-# The GC6 part of g15/guarda.sh, run whole, in pretended time and with a pretended NVRM and NVRAM. Nothing on this machine is asked or changed.
+# g15/guarda.sh (the start guards of GC6 and of XeGfx), run whole, in pretended time and with a pretended NVRM and NVRAM. Nothing on this machine is asked or changed.
 set -u
 R=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir "$T/bin"; N=0
 stub() { printf '#!/bin/bash\nnow=$(<"$W/now")\n%s\n' "$2" > "$T/bin/$1"; chmod 755 "$T/bin/$1"; }   # W: the folder of one case
-stub sysctl 'case "$2" in kern.bootargs) cat "$W/args";; debug.xeaccel_iop_ok) echo 900;; esac'
+stub sysctl 'case "$2" in kern.bootargs) cat "$W/args";; debug.xeaccel_iop_ok) echo 900;; debug.xegfx_log) [ ! -f "$W/hang" ] || [ "$now" -lt "$(<"$W/hang")" ] || echo "GPU HANG";; esac'
 stub pgrep '[ ! -f "$W/gone" ] || [ "$now" -lt "$(cat "$W/gone")" ] || exit 1; [ -f "$W/restless" ] && echo "$now" || { [ "$now" -ge 10 ] && echo 77; }'   # WindowServer appears at 10 s; restless: another one at each look
-stub nvram 'case "$1" in nvrm-gc6-starts=*) echo "$now" >> "$W/writes"; echo "${1#*=}" > "$W/count";; nvrm-gc6-starts) [ -f "$W/count" ] && printf "nvrm-gc6-starts\t%s\n" "$(<"$W/count")";; esac'
+stub nvram 'case "$1" in xegfx-boot-starts=*) echo "$now" >> "$W/xwrites"; echo "${1#*=}" > "$W/xcount";; xegfx-boot-starts) [ -f "$W/xcount" ] && printf "xegfx-boot-starts\t%s\n" "$(<"$W/xcount")";; nvrm-gc6-starts=*) echo "$now" >> "$W/writes"; echo "${1#*=}" > "$W/count";; nvrm-gc6-starts) [ -f "$W/count" ] && printf "nvrm-gc6-starts\t%s\n" "$(<"$W/count")";; esac'
 # the status file has lines "<from second> <the dictionary>"; the last one that applies is shown as ioreg shows it
 stub ioreg 'case "$*" in *NVRMGC6Status*) awk -v n="$now" "\$1<=n{l=\$0} END{sub(/^[0-9]+ /,\"\",l); if (l!=\"\") print \"      \\\"NVRMGC6Status\\\" = {\" l \"}\"}" "$W/status";; esac'
 for c in kmutil dmesg launchctl sync; do stub $c :; done
@@ -53,6 +53,24 @@ done
 t "with the probes off once XeGfx is confirmed" 1200-1265 "-xegfxteste xegfxboot=1 nvrmgc6=1" %01 1500 probe < <(asleep; st 1200 active 1 1)
 for a in "keepsyms=1" "nvrmgc6=0" "xnvrmgc6=1" "nvrmgc6=10"; do t "without the argument: nothing at all" nothing "$a" %01 900 < <(cycle); done
 t "XeGfx without GC6: the count is not touched" never "-xegfxteste xegfxboot=1" %01 900 < <(cycle)
+# XeGfx's own count. x <name> <when, or never> <count before> <end> <flags...>
+xone() { local name=$1 want=$2 got ok=; echo 0 > "$W/now"; echo "-xegfxteste xegfxboot=1" > "$W/args"; echo "$3" > "$W/xcount"; echo "$4" > "$W/end"; mkdir "$W/lib"; : > "$W/status"
+  shift 4; while [ $# -gt 0 ]; do case $1 in probe) touch "$W/lib/sem-sonda";; *=*) echo "${1#*=}" > "$W/${1%%=*}";; *) touch "$W/$1";; esac; shift; done
+  { bash "$T/guarda.sh" > "$W/out" 2>&1; } 2>/dev/null; got=$(cat "$W/xwrites" 2>/dev/null | tr '\n' ' ')
+  if [ "$want" = never ]; then [ -z "$got" ] && ok=1; else [ "$(echo $got | wc -w)" -eq 1 ] && [ $got -ge "${want%-*}" ] && [ $got -le "${want#*-}" ] && [ "$(<"$W/xcount")" = %00 ] && ok=1; fi
+  if [ -n "$ok" ] && [ ! -s "$W/out" ]; then echo "ok: [XeGfx] $name"; else echo "BAD: [XeGfx] $name: written at '$got', expected $want; $(head -3 "$W/out")"; fi; }
+x() { N=$((N + 1)); export W=$T/$(printf %03d $N); mkdir "$W"; xone "$@" > "$W/said" 2>&1 & }
+x "three minutes of desktop" 190-215 %01 250
+x "restarted in order a minute after the start" 60-70 %01 250 term=60
+x "restarted in order before 30 s of desktop" never %01 250 term=30
+x "the desktop goes just before the restart" 65-75 %01 250 gone=60 term=68
+x "the desktop gone for more than a minute" never %01 250 gone=60 term=140
+x "hangs, or loses power, after a minute" never %01 65
+x "the GPU hung, then restarted in order" never %01 250 hang=70 term=80
+x "the GPU hung before the desktop was up for long" never %01 250 hang=20 term=100
+x "WindowServer keeps dying, restarted in order" never %01 250 restless term=100
+x "confirmed already, then restarted" never %00 100 term=60
+x "with the probes off" 190-215 %01 250 probe
 # in real time: a shutdown does not wait for the pause between two looks
 real() { export W=$T/real; mkdir "$W"; awake > "$W/status"; echo 30 > "$W/now"; echo "nvrmgc6=1" > "$W/args"; echo %01 > "$W/count"; mkdir "$W/lib"
   sed -e "s#^export PATH=.*#export PATH=$T/bin:/usr/bin:/bin:/usr/sbin:/sbin#" -e "s#/Library/XeGfx-G15#$W/lib#g" "$R/g15/guarda.sh" > "$W/guarda.sh"

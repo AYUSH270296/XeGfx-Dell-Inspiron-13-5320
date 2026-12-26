@@ -47,6 +47,14 @@ gc6_bye() {
   local st; st=$(gc6_status); [ -n "$st" ] || return 0
   case "$(gc6_value "$st" HeldOff) $(gc6_value "$st" State)" in Yes*|*" lost") ;; *) gc6_yes "desligamento em ordem" "$st";; esac
 }
+# The same for XeGfx's own count: a Mac restarted in order, that drew its desktop for 30 s with the GPU well, did start. Without this a quick
+# restart counted as a failed start, and the next one came up without Metal (issues 17 and 26). The desktop may go a moment before SIGTERM.
+xe_good=
+xe_bye() {
+  [ -n "$xe_good" ] && [ $((SECONDS - xe_good)) -le 60 ] || return 0
+  case "$(nvram xegfx-boot-starts 2>/dev/null | awk -F'\t' '{print $2}')" in ''|%00) return 0;; esac
+  nvram xegfx-boot-starts=%00 2>/dev/null; nvram -s 2>/dev/null; diz "CONFIRMADO, desligamento em ordem com a area de trabalho no XeGfx"
+}
 nap() { sleep "$1" & wait $!; }   # a plain sleep would hold the trap back until it ends
 # What is left when the rest of this script is done: a look every 5 s, and every minute after the first 5 (WindowServer may have started again).
 gc6_rest() { while [ -n "$GC6" ]; do gc6_look; [ -n "$GC6" ] || break; if [ $SECONDS -lt 300 ]; then nap 5; else nap 60; fi; done; }
@@ -55,7 +63,7 @@ gc6_rest() { while [ -n "$GC6" ]; do gc6_look; [ -n "$GC6" ] || break; if [ $SEC
 D=/Library/XeGfx-G15/logs/$(date +%Y%m%d-%H%M%S); mkdir -p "$D"
 diz() { echo "$(date '+%T') $*" >> "$D/guarda.log"; }
 diz "boot-args:$BA"; diz "guardas: $(nvram -p | grep -E 'xegfx|nullmoth-nv|nvrm-gc6' | tr '\t\n' '= ')"
-[ -z "$GC6" ] || trap 'gc6_bye; exit 0' TERM
+trap 'xe_bye; gc6_bye; exit 0' TERM
 [ -n "$XE" ] || { gc6_rest; chmod -R a+rX /Library/XeGfx-G15/logs; exit 0; }
 # a guarda de boot da NVIDIA contaria as quedas do WindowServer daqui contra a RTX e a desligaria no boot normal
 launchctl bootout system/com.nullmoth.bootguard 2>/dev/null
@@ -70,6 +78,7 @@ for i in $(seq 1 720); do
   dmesg > "$D/dmesg.n" 2>/dev/null && mv -f "$D/dmesg.n" "$D/dmesg.txt"
   if [ -n "$NAT" ]; then
     if [ -n "$ws" ] && [ "$ws" = "$ws0" ] && [ "${q:-0}" -ge 60 ] && [ "${ruim:-0}" = 0 ]; then bons=$((bons+1)); else bons=0; fi
+    [ "$bons" -lt 6 ] || xe_good=$SECONDS; [ "${ruim:-0}" = 0 ] || xe_good=
     # zero e -s, nunca -d: apagar nao chega a NVRAM sem um desligamento limpo (N-283), e depois de um corte seco o boot seguinte subiria sem Metal
     [ "$bons" = 36 ] && { nvram xegfx-boot-starts=%00 2>/dev/null; nvram -s 2>/dev/null; diz "CONFIRMADO: area de trabalho no XeGfx por 3 min ($(nvram xegfx-boot-starts 2>/dev/null | tr '\t' '='))"
       # modo medida: sem as sondas a cada 5 s (dmesg, logs, sync) depois de confirmar o boot

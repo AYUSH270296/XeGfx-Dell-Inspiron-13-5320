@@ -53,11 +53,16 @@ gc6_bye() {
 xe_good=
 xe_bye() {
   [ -n "$xe_good" ] && [ $((SECONDS - xe_good)) -le 60 ] || return 0
-  local v z=
+  local v z= r=
   for v in xegfx-boot-starts xeintelfb-starts; do
-    case "$(nvram "$v" 2>/dev/null | awk -F'\t' '{print $2}')" in ''|%00) ;; *) nvram "$v=%00" 2>/dev/null; z="$z $v";; esac; done
+    case "$(nvram "$v" 2>/dev/null | awk -F'\t' '{print $2}')" in ''|%00) ;; *) nvram "$v=%00" 2>/dev/null
+      case "$(nvram "$v" 2>/dev/null | awk -F'\t' '{print $2}')" in ''|%00) z="$z $v";; *) r="$r $v";; esac;; esac; done
+  [ -z "$r" ] || diz "NAO CONFIRMADO, desligamento em ordem: a NVRAM nao aceitou a escrita:$r"
   [ -z "$z" ] || { nvram -s 2>/dev/null; diz "CONFIRMADO, desligamento em ordem com a area de trabalho no XeGfx:$z"; }
 }
+# $1 = the count read back: a write that NVRAM refused must not pass for a confirmation.
+xe_said() { case "$1" in ''|%00) echo "CONFIRMADO: area de trabalho no XeGfx por 3 min (xegfx-boot-starts=$1)";;
+  *) echo "NAO CONFIRMADO: a NVRAM nao aceitou a escrita (xegfx-boot-starts=$1); a proxima partida vem sem o XeGfx";; esac; }
 nap() { sleep "$1" & wait $!; }   # a plain sleep would hold the trap back until it ends
 # What is left when the rest of this script is done: a look every 5 s, and every minute after the first 5 (WindowServer may have started again).
 gc6_rest() { while [ -n "$GC6" ]; do gc6_look; [ -n "$GC6" ] || break; if [ $SECONDS -lt 300 ]; then nap 5; else nap 60; fi; done; }
@@ -83,7 +88,7 @@ for i in $(seq 1 720); do
     if [ -n "$ws" ] && [ "$ws" = "$ws0" ] && [ "${q:-0}" -ge 60 ] && [ "${ruim:-0}" = 0 ]; then bons=$((bons+1)); else bons=0; fi
     [ "$bons" -lt 6 ] || xe_good=$SECONDS; [ "${ruim:-0}" = 0 ] || xe_good=
     # zero e -s, nunca -d: apagar nao chega a NVRAM sem um desligamento limpo (N-283), e depois de um corte seco o boot seguinte subiria sem Metal
-    [ "$bons" = 36 ] && { nvram xegfx-boot-starts=%00 2>/dev/null; nvram -s 2>/dev/null; diz "CONFIRMADO: area de trabalho no XeGfx por 3 min ($(nvram xegfx-boot-starts 2>/dev/null | tr '\t' '='))"
+    [ "$bons" = 36 ] && { nvram xegfx-boot-starts=%00 2>/dev/null; nvram -s 2>/dev/null; diz "$(xe_said "$(nvram xegfx-boot-starts 2>/dev/null | awk -F'\t' '{print $2}')")"
       # modo medida: sem as sondas a cada 5 s (dmesg, logs, sync) depois de confirmar o boot
       [ -f /Library/XeGfx-G15/sem-sonda ] && { diz "sem-sonda: a guarda sai depois da confirmacao"; gc6_rest; chmod -R a+rX /Library/XeGfx-G15/logs; exit 0; }; }
   fi

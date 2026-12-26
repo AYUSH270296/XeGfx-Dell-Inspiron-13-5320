@@ -12,7 +12,7 @@ struct Diagnosis: Codable {
 // What is known per model. Only results from a real machine go here; everything else stays experimental.
 private let gpuKnown: [String: (Level, Loc)] = [
     "a78b": (.recommended, Loc("testada todos os dias num Dell G15 5530", "in daily use on a Dell G15 5530")),
-    "46a8": (.recommended, Loc("confirmada em dois notebooks, o último relato na 0.3.0", "confirmed on two laptops, the latest report with 0.3.0")),
+    "46a8": (.recommended, Loc("confirmada em três notebooks, o último relato na 0.3.0", "confirmed on three laptops, the latest report with 0.3.0")),
     "9a49": (.reported, Loc("um relato de uso, na 0.1.5", "one working report, with 0.1.5")),
     "46a6": (.reported, Loc("quatro relatos de uso, o último na 0.3.0", "four working reports, the latest with 0.3.0")),
     "a7a0": (.reported, Loc("dois relatos de uso, o último na 0.2.2-beta.1", "two working reports, the latest with 0.2.2-beta.1")),

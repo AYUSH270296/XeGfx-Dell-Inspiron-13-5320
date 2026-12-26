@@ -5,7 +5,7 @@ R=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT;
 stub() { printf '#!/bin/bash\nnow=$(<"$W/now")\n%s\n' "$2" > "$T/bin/$1"; chmod 755 "$T/bin/$1"; }   # W: the folder of one case
 stub sysctl 'case "$2" in kern.bootargs) cat "$W/args";; debug.xeaccel_iop_ok) echo 900;; debug.xegfx_log) [ ! -f "$W/hang" ] || [ "$now" -lt "$(<"$W/hang")" ] || echo "GPU HANG";; esac'
 stub pgrep '[ ! -f "$W/gone" ] || [ "$now" -lt "$(cat "$W/gone")" ] || exit 1; [ -f "$W/restless" ] && echo "$now" || { [ "$now" -ge 10 ] && echo 77; }'   # WindowServer appears at 10 s; restless: another one at each look
-stub nvram 'case "$1" in xeintelfb-starts=*) echo "$now" >> "$W/pwrites"; echo "${1#*=}" > "$W/pcount";; xeintelfb-starts) [ -f "$W/pcount" ] && printf "xeintelfb-starts\t%s\n" "$(<"$W/pcount")";; xegfx-boot-starts=*) echo "$now" >> "$W/xwrites"; echo "${1#*=}" > "$W/xcount";; xegfx-boot-starts) [ -f "$W/xcount" ] && printf "xegfx-boot-starts\t%s\n" "$(<"$W/xcount")";; nvrm-gc6-starts=*) echo "$now" >> "$W/writes"; echo "${1#*=}" > "$W/count";; nvrm-gc6-starts) [ -f "$W/count" ] && printf "nvrm-gc6-starts\t%s\n" "$(<"$W/count")";; esac'
+stub nvram 'case "$1" in xeintelfb-starts=*) echo "$now" >> "$W/pwrites"; echo "${1#*=}" > "$W/pcount";; xeintelfb-starts) [ -f "$W/pcount" ] && printf "xeintelfb-starts\t%s\n" "$(<"$W/pcount")";; xegfx-boot-starts=*) echo "$now" >> "$W/xwrites"; [ -f "$W/readonly" ] || echo "${1#*=}" > "$W/xcount";; xegfx-boot-starts) [ -f "$W/xcount" ] && printf "xegfx-boot-starts\t%s\n" "$(<"$W/xcount")";; nvrm-gc6-starts=*) echo "$now" >> "$W/writes"; echo "${1#*=}" > "$W/count";; nvrm-gc6-starts) [ -f "$W/count" ] && printf "nvrm-gc6-starts\t%s\n" "$(<"$W/count")";; esac'
 # the status file has lines "<from second> <the dictionary>"; the last one that applies is shown as ioreg shows it
 stub ioreg 'case "$*" in *NVRMGC6Status*) awk -v n="$now" "\$1<=n{l=\$0} END{sub(/^[0-9]+ /,\"\",l); if (l!=\"\") print \"      \\\"NVRMGC6Status\\\" = {\" l \"}\"}" "$W/status";; esac'
 for c in kmutil dmesg launchctl sync; do stub $c :; done
@@ -57,7 +57,8 @@ t "XeGfx without GC6: the count is not touched" never "-xegfxteste xegfxboot=1" 
 xone() { local name=$1 want=$2 got ok=; echo 0 > "$W/now"; echo "-xegfxteste xegfxboot=1" > "$W/args"; echo "$3" > "$W/xcount"; echo "$4" > "$W/end"; mkdir "$W/lib"; : > "$W/status"
   shift 4; while [ $# -gt 0 ]; do case $1 in probe) touch "$W/lib/sem-sonda";; *=*) echo "${1#*=}" > "$W/${1%%=*}";; *) touch "$W/$1";; esac; shift; done
   { bash "$T/guarda.sh" > "$W/out" 2>&1; } 2>/dev/null; got=$(cat "$W/xwrites" 2>/dev/null | tr '\n' ' ')
-  if [ "$want" = never ]; then [ -z "$got" ] && ok=1; else [ "$(echo $got | wc -w)" -eq 1 ] && [ $got -ge "${want%-*}" ] && [ $got -le "${want#*-}" ] && [ "$(<"$W/xcount")" = %00 ] && ok=1; fi
+  if [ "$want" = never ]; then [ -z "$got" ] && ok=1; else [ "$(echo $got | wc -w)" -eq 1 ] && [ $got -ge "${want%-*}" ] && [ $got -le "${want#*-}" ] && { [ -f "$W/readonly" ] || [ "$(<"$W/xcount")" = %00 ]; } && ok=1; fi
+  [ ! -f "$W/says" ] || cat "$W"/lib/logs/*/guarda.log | grep -E '[0-9] (NAO )?CONFIRMADO' | grep -q "^[^ ]* $(<"$W/says")" || { ok=; got="$got, the log says $(cat "$W"/lib/logs/*/guarda.log | grep CONFIRMADO)"; }
   [ ! -f "$W/panel" ] || [ "$(<"$W/panel")" = "$(<"$W/pcount") $(cat "$W/pwrites" 2>/dev/null | wc -l | tr -d ' ')" ] || { ok=; got="$got, the display's count $(<"$W/pcount")"; }
   if [ -n "$ok" ] && [ ! -s "$W/out" ]; then echo "ok: [XeGfx] $name"; else echo "BAD: [XeGfx] $name: written at '$got', expected $want; $(head -3 "$W/out")"; fi; }
 x() { N=$((N + 1)); export W=$T/$(printf %03d $N); mkdir "$W"; xone "$@" > "$W/said" 2>&1 & }
@@ -72,6 +73,9 @@ x "the GPU hung before the desktop was up for long" never %01 250 hang=20 term=1
 x "WindowServer keeps dying, restarted in order" never %01 250 restless term=100
 x "confirmed already, then restarted" never %00 100 term=60
 x "with the probes off" 190-215 %01 250 probe
+x "the log says it was confirmed" 190-215 %01 250 "says=CONFIRMADO"
+x "NVRAM refuses the write: the log says so" 190-215 %01 250 readonly "says=NAO CONFIRMADO"
+x "NVRAM refuses it at a quick restart" 60-70 %01 250 term=60 readonly "says=NAO CONFIRMADO"
 # the display has its own count (xeintelfb-starts), which its kext clears after 120 s: "panel" is what it must be at the end, and how often it was written
 x "display: a quick restart clears both" 60-70 %01 250 term=60 pcount=%01 "panel=%00 1"
 x "display: also when the other one is clear" never %00 250 term=60 pcount=%01 "panel=%00 1"

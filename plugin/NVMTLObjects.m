@@ -8573,12 +8573,12 @@ static BOOL nvmtl_ws_read_back(NVMTLCommandBuffer *cb) {
     }
     { const unsigned m = nvmtl_xe_live_mask();
       if ((m && ((m & 8) || (_xeKinds & m))) || (nvmtl_xe_app_wait() && !left && !(nvmtl_xe_live_raw() & 64) && (surf || (_xeKinds & 4))))
-          [self waitUntilCompleted]; }
+          [self nvmtlWaitExecuted]; }   // <wtl/> not waitUntilCompleted: an app may hold a lock around commit that its own handler takes (Roblox, issue 33)
     // NVMTL_DEBUG_WAIT_EACH=1: every command buffer is waited for and its completion traced, so a GPU hang is pinned to
     // the command buffer (and the debug groups traced before it) that never finished. A diagnostic: it serialises the app.
     static int each = -1; if (each < 0) { const char *e = getenv("NVMTL_DEBUG_WAIT_EACH"); each = e && e[0] == '1'; }
     if (each) { static _Atomic unsigned long n; const unsigned long k = ++n; nvtrace("CB commit #%lu %s", k, _label.UTF8String ?: "");
-        [self waitUntilCompleted]; nvtrace("CB done #%lu status %ld", k, (long)self.status); }
+        [self nvmtlWaitExecuted]; nvtrace("CB done #%lu status %ld", k, (long)self.status); }
 }
 - (id<MTLComputeCommandEncoder>)computeCommandEncoder { NVPROF(NVP2_PASS);
     _xeKinds |= 2; nvmtl_vk_scr_leave(&_c);   // <wtl/>
@@ -8657,6 +8657,13 @@ static int nvmtl_free_quiet(void) {
 }
 - (CFTimeInterval)kernelStartTime { return _legacyKernelStart; }
 - (CFTimeInterval)kernelEndTime { return _legacyKernelEnd; }
+// <wtl> The GPU is done; the app's handlers may still run. For waits of ours: as Apple documents them, waitUntilScheduled and waitUntilCompleted
+// also wait for the handlers, and commit for none. </wtl>
+- (void)nvmtlWaitExecuted {
+    [_completionCondition lock];
+    while (!_completionReady) [_completionCondition wait];
+    [_completionCondition unlock];
+}
 - (void)waitUntilCompleted {
     const uint64_t cbt0 = nvmtl_cbt_on() ? nvmtl_cbt_now() : 0;
     _nWait++; [_completionCondition lock];

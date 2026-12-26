@@ -20,6 +20,7 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   The app now says so, and leaves a build of your own on the stick alone. The list of GPUs and CPUs with reports is up to date.
 - **Installing the two NullMoth kexts over those of an earlier XeGfx keeps the copy of NullMoth's own**, so that putting them back does not bring our earlier ones.
 - **`report.sh` and the app's report have a part about GC6:** state, counters, the reason of a refusal, the boot arguments that touch it and the start guard.
+- **`report.sh` says what the start guard counted**, and the guard's log says so when NVRAM did not take the confirmation of a start.
 - **`report.sh`: the name of the Mac and of its user go out as whole words only.** On a Mac called "Mac" the report lost the model ("<host>BookPro16,1").
 - **XeGfx Setup: `amfi_get_out_of_my_way` stays while a driver signed with another key is installed.** Any certificate was taken as good; now it must be this Mac's key or Apple's. Found by review, nobody reported it.
 - **Less CPU per frame, three switches, off by default** (second number of `xe-live`). With CoreAnimation drawing a desktop-like scene on the G15 (`g15/medir/compor.m`), the three together take 7.7 % fewer instructions and about 12 % fewer cycles a frame;
@@ -39,6 +40,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   Mesa names every memory of the process in each submission, so the next one asked the kernel for pages that were no longer mapped: `errno 14`, `VK_ERROR_DEVICE_LOST`, and CoreAnimation aborts WindowServer.
   The surface is now released after the import, and an import that waits to be freed is left out of later submissions. 0.3.0 keeps the last 24 surfaces for 1.5 seconds, which hides this most of the time.
   Reproduced on the G15 in a test program of ours (`g15/medir/solta-superficie.m`), not in WindowServer: with 30 surfaces freed per round 0.3.0's plugin failed 6 rounds of 6, and the new one none of 6; the kernel's messages are those of the report. Not confirmed on that laptop yet.
+- **An app that holds a lock while it sends work to the GPU no longer freezes** ([#33](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/33), Roblox: a grey window). In apps, `commit` waits for the GPU when it draws a picture, and it also waited
+  for the app's own scheduled and completed handlers; a handler that needed the same lock never ended. Now `commit` waits for the GPU only, as in Apple's drivers; `waitUntilScheduled` and `waitUntilCompleted` still wait for the handlers, as Apple documents.
+  Found and explained by artem3333kot. Reproduced on the G15 with a test of ours (`g15/medir/avisos-trava.m`), which the new plugin passes; not tested with Roblox. In 0.3.0, 64 added to the first number in `xe-live` avoids it; keep 32768 in the second one then, or frames can show half drawn.
 - **The LLVM in the package no longer mixes with Apple's.** The plugin reads shaders with its own copy of LLVM, whose C++ templates were visible to the whole process.
   In an app that had already opened Apple's LLVM (its shader compiler, or OpenGL), about 490 pointers of ours ended in Apple's, which is another version.
   Reproduced on the G15 (`tools/tests/test_llvm_alone.sh` and a program with 36 pipelines): with Apple's compiler opened first the app crashed in LLVM's analysis manager, with OpenGL's it never finished; now both make the same 241 files as without them.

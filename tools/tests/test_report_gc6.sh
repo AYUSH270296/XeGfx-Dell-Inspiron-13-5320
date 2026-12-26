@@ -10,7 +10,7 @@ stub hostname 'cat "$T/host" 2>/dev/null'; stub id 'cat "$T/user" 2>/dev/null ||
 for c in kmutil sw_vers; do stub $c :; done; stub system_profiler '[ ! -f "$T/status" ] || sed -i "" "s/\"gc6\"/\"active\"/" "$T/status"   # wakes the GPU'
 sed -e "s#^export PATH=.*#export PATH=$T/bin:/usr/bin:/bin:/usr/sbin:/sbin#" -e "s#/Library/#$T/Library/#g" "$R/tools/report.sh" > "$T/report.sh"
 L=$T/Library/XeGfx-G15; mkdir -p "$L/logs/1" "$T/Library/Extensions/NVRM.kext/Contents/MacOS"; echo "x NVRMGC6Status" > "$T/Library/Extensions/NVRM.kext/Contents/MacOS/NVRM"; echo "nvrm-gc6-starts" > "$L/guarda.sh"
-printf '10:00:00 boot-args: serial=C02SECRET\n10:01:00 GC6 CONFIRMADO (%%00)\n' > "$L/logs/1/guarda.log"
+printf '10:00:00 boot-args: serial=C02SECRET\n10:01:00 GC6 CONFIRMADO (%%00)\n10:03:00 CONFIRMADO: 3 min\n10:09:00 guardas: serial=C02SECRET\n' > "$L/logs/1/guarda.log"
 has() { if grep -qF -- "$2" "$T/out"; then echo "ok: $1"; else echo "BAD: $1: no '$2'"; bad=1; fi; }
 no() { if grep -qF -- "$2" "$T/out"; then echo "BAD: $1: '$2' is there"; bad=1; else echo "ok: $1"; fi; }
 echo de100000 > "$T/vendor"
@@ -19,6 +19,7 @@ echo "+-o OwnFan  <class OwnFan, id 0x1, registered>" > "$T/owner"
 bash "$T/report.sh" > "$T/out" 2>&1
 has "state, counters and reason" '"State"="gc6","Cut"="unavailable","CutWhy"="no _PR3'; has "failures" '"Failures"=1'; has "the power resource" '"CutResource"="PXP1"'
 has "kext, guard and count" 'NVRM with GC6: yes | start guard: yes | nvrm-gc6-starts: %01'; has "its boot arguments, no others" 'boot args: nvrmgc6=1 nvregdwords=A=1;B=2 -nvoff'
+has "the start guard" 'start guard: xegfx-boot-starts %01, xeintelfb-starts %01 | last word: 10:03:00 CONFIRMADO: 3 min'
 has "another owner" 'power switched by: OwnFan'; has "the guard's word" 'guard: 10:01:00 GC6 CONFIRMADO'; has "the counters of NVRM" 'debug.nvrm_gc6_x: 3'
 no "no serial" C02SECRET; no "no user" "$(id -un)"; no "no UUID" A1B2C3D4
 rm "$T/status" "$T/owner"; bash "$T/report.sh" > "$T/out" 2>&1; has "a driver that says nothing" 'status: none'; no "nobody else" 'power switched by'

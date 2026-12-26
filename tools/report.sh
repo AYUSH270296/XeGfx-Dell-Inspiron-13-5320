@@ -16,6 +16,9 @@ echo "screens"; system_profiler SPDisplaysDataType 2>/dev/null | grep -E '^ +(Re
 echo "panel"; ioreg -lw0 -r -c XeGfxIntelFramebuffer -d1 2>/dev/null | grep -oE '"XeFB[A-Za-z]+" = "[^"]*"' | sed 's/^/  /'
 ioreg -rc AppleIntelPanelA -d1 2>/dev/null | grep -q AppleIntelPanelA && echo "  PNLF backlight device: yes" || echo "  PNLF backlight device: no"
 echo "boot args (xegfx only): $(s kern.bootargs | tr ' ' '\n' | grep -E '^-?xe(gfx|intelfb)' | tr '\n' ' ')"
+nv() { nvram "$1" 2>/dev/null | awk -F'\t' '{print $2}'; }
+L=$(ls -d /Library/XeGfx-G15/logs/*/guarda.log 2>/dev/null | tail -3 | tr '\n' ' ')
+echo "start guard: xegfx-boot-starts $(nv xegfx-boot-starts), xeintelfb-starts $(nv xeintelfb-starts) | last word: $([ -z "$L" ] || grep -hE '[0-9] (NAO )?CONFIRMADO' $L 2>/dev/null | tail -1)"
 echo "kexts"; kmutil showloaded 2>/dev/null | grep -oE '(org\.watchthelight|com\.nullmoth)\.[A-Za-z.]+ \([^)]*\)' | sed 's/^/  /'
 # GC6 of a laptop's NVIDIA GPU: what NVRM says as it is, with its counters, the reason of a refusal and the power resource it found.
 if ioreg -r -c IOPCIDevice -d1 -w0 2>/dev/null | grep '"vendor-id" = <de100000>' >/dev/null; then echo "GC6 of the NVIDIA GPU"

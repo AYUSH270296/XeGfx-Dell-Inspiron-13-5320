@@ -1122,6 +1122,16 @@ static bool nvmtl_ml_on_intel(const void *caller)
     return !strcmp(f, "MetalPerformanceShaders") || !strcmp(f, "MPSCore");
 }
 #endif
+#ifdef XEGFX_OWN_DEVICE_CLASS
+#include "xg_mpsmatmul.h"
+static int xg_mps_matmul_wanted(void)
+{
+    extern unsigned nvmtl_xe_live_second(void);   // NVMTLObjects.m
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("NVMTL_MPS_MATMUL"); on = nvmtl_vk_vendor() == 0x8086 && (e && *e ? e[0] != '0' : !(nvmtl_xe_live_second() & 67108864u)); }
+    return on;
+}
+#endif
 @implementation NVMTLDevice
 #ifdef XEGFX_OWN_DEVICE_CLASS
 // An Intel integrated GPU next to another GPU (a discrete one in a hybrid laptop, an eGPU) is the low-power device,
@@ -2505,6 +2515,9 @@ static void nvmtl_stitch_dump(const char *what, NSString *dag, NSArray *fns, id 
 }
 - (id)targetDeviceArchitecture {
     static id arch; static dispatch_once_t once;
+#ifdef XEGFX_OWN_DEVICE_CLASS
+    xg_mps_matmul_install(xg_mps_matmul_wanted());   // <wtl/> MPS asks this once for each device, before its first kernel
+#endif
     dispatch_once(&once, ^{
         Class c = NSClassFromString(@"MTLTargetDeviceArchitecture");
         if (!c) { nvlog("targetDeviceArchitecture: Metal has no MTLTargetDeviceArchitecture class — returning nil"); return; }

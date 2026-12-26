@@ -7,9 +7,10 @@ R=$(cd "$(dirname "$0")/.." && pwd); V=${1:-}; F=/Library/GPUBundles/nvmtl-xe/xe
 grep -aq NVMTL_SCREEN_TILED /Library/GPUBundles/NVMTLDriverXe.bundle/Contents/MacOS/NVMTLDriverXe || { echo "o plugin instalado nao tem a novidade: instale o pacote e reinicie"; exit 1; }
 [ -f "$F" ] || { echo "falta o arquivo $F"; exit 1; }
 ANTES=$(cat "$F"); read -r N1 N2 <<<"$ANTES" || true; N2=${N2:-0}; INI=$(date '+%Y-%m-%d %H:%M:%S')
+. "$(dirname "$0")/medir/sem-reforco.sh"; trap reforco_volta EXIT
 FMIN=$(sysctl -n debug.xegfx_freq | sed -E 's/.* min ([0-9]+).*/\1/')   # o clock fica no maximo durante a medida: so assim os ms de GPU se comparam
 poe() { echo "$1" > "$F.novo"; chmod 644 "$F.novo"; mv -f "$F.novo" "$F"; }   # inteiro de uma vez
-fim() { poe "$ANTES"; sysctl -q debug.xegfx_freq_min="$FMIN" >/dev/null 2>&1 || true; rm -rf "$T"; }; trap fim EXIT
+fim() { poe "$ANTES"; reforco_volta; sysctl -q debug.xegfx_freq_min="$FMIN" >/dev/null 2>&1 || true; rm -rf "$T"; }; trap fim EXIT
 swiftc -O "$R/g15/medir/tela-cheia.swift" -o "$T/tela-cheia" 2>/dev/null; chmod -R a+rX "$T"
 sysctl debug.xegfx_freq_min="$(sysctl -n debug.xegfx_freq | sed -E 's/.* RP0 ([0-9]+).*/\1/')" >/dev/null
 for m in "desligado 0" "ligado 4" "ligado 4" "desligado 0" "desligado 0" "ligado 4"; do set -- $m

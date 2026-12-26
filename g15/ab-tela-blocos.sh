@@ -10,9 +10,10 @@ R=$(cd "$(dirname "$0")/.." && pwd); MODO=${1:-}; V=${2:-}; BIT=${BIT:-8}; F=/Li
 grep -aq NVMTL_SCREEN_X /Library/GPUBundles/NVMTLDriverXe.bundle/Contents/MacOS/NVMTLDriverXe || { echo "o plugin instalado nao tem a novidade: instale o pacote e reinicie"; exit 1; }
 [ -f "$F" ] || { echo "falta o arquivo $F"; exit 1; }
 ANTES=$(cat "$F"); read -r N1 N2 <<<"$ANTES" || true; N2=${N2:-0}; INI=$(date '+%Y-%m-%d %H:%M:%S')
+. "$(dirname "$0")/medir/sem-reforco.sh"; trap reforco_volta EXIT
 FMIN=$(sysctl -n debug.xegfx_freq | sed -E 's/.* min ([0-9]+).*/\1/')   # o clock fica no maximo durante a medida: so assim os ms de GPU se comparam
 poe() { echo "$1" > "$F.novo"; chmod 644 "$F.novo"; mv -f "$F.novo" "$F"; }   # inteiro de uma vez
-fim() { poe "$ANTES"; sysctl -q debug.xegfx_freq_min="$FMIN" >/dev/null 2>&1 || true; rm -rf "$T"; }; trap fim EXIT
+fim() { poe "$ANTES"; reforco_volta; sysctl -q debug.xegfx_freq_min="$FMIN" >/dev/null 2>&1 || true; rm -rf "$T"; }; trap fim EXIT
 conta() { sysctl debug.xeaccel_iop_xe_tile_ok debug.xeaccel_iop_xe_tile_copied debug.xeaccel_iop_xe_flip_ok debug.xeaccel_iop_xe_flip_fallback debug.xeaccel_iop_xe_async_lost 2>/dev/null | sed 's/debug.xeaccel_iop_//' | tr '\n' ' '; echo; }
 diz() { /usr/bin/log show --start "$INI" --info --style compact --predicate 'process == "WindowServer" AND eventMessage CONTAINS "tile: "' 2>/dev/null | grep -oE '[0-9:]{8}\.[0-9]+|tile: .*' | paste - - | tail -20 || true; }
 swiftc -O "$R/g15/medir/tela-cheia.swift" -o "$T/tela-cheia" 2>/dev/null; chmod -R a+rX "$T"

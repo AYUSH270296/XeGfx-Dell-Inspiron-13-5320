@@ -5,9 +5,10 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "rode com sudo"; exit 1; }
 R=$(cd "$(dirname "$0")/.." && pwd); U=${SUDO_USER:?}; O=$R/out/rolagem-$(date +%H%M%S).txt
 [ -x "$R/out/rolagem" ] || { echo "falta compilar: swiftc -O g15/medir/rolagem.swift -o out/rolagem"; exit 1; }
+. "$(dirname "$0")/medir/sem-reforco.sh"; trap reforco_volta EXIT
 P0=$(sysctl -n debug.xegfx_vm_pool); M0=$(sysctl -n debug.xegfx_freq | sed -n 's/.* min \([0-9]*\).*/\1/p'); [ -n "$P0" ] && [ -n "$M0" ]
 poe() { sysctl debug.xegfx_vm_pool="$1" debug.xegfx_freq_min="$2" >/dev/null; }
-fim() { poe "$P0" "$M0"; echo "de volta: reserva $(sysctl -n debug.xegfx_vm_pool) MB, $(sysctl -n debug.xegfx_freq | cut -c1-60)"; chown "$U" "$O" 2>/dev/null || true; }; trap fim EXIT
+fim() { poe "$P0" "$M0"; reforco_volta; echo "de volta: reserva $(sysctl -n debug.xegfx_vm_pool) MB, $(sysctl -n debug.xegfx_freq | cut -c1-60)"; chown "$U" "$O" 2>/dev/null || true; }; trap fim EXIT
 { date; for c in "$P0 $M0" "256 $M0" "$P0 1000" "$P0 1000" "256 $M0" "$P0 $M0"; do set -- $c; poe "$1" "$2"; sleep 2; echo "== reserva $1 MB, clock minimo $2 MHz"
   launchctl asuser "$(id -u "$U")" sudo -u "$U" "$R/out/rolagem" 6 80; done; } 2>&1 | tee "$O"
 echo "gravado em $O"

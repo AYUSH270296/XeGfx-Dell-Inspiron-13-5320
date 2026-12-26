@@ -11,7 +11,8 @@ python3 -I "$HERE/../../build/llvm_alone.py" "$L" "$T/alone/libLLVM.dylib" && co
 for a in /System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/libLLVM.dylib /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libLLVMContainer.dylib; do
     W=$("$T/t" "$T/as-is/libLLVM.dylib" "$a" 1) || { echo "skipped: $a"; continue; }
     [ "${W% *}" -gt 0 ] && echo "ok   as it comes, after $(basename "$a"): ${W% *} pointers of ours in Apple's" || { echo "FAIL as it comes: nothing shared ($W), so this proves nothing"; R=1; }
-    for o in 1 0; do N=$("$T/t" "$T/alone/libLLVM.dylib" "$a" $o); [ "$N" = "0 0" ] && echo "ok   alone, $(basename "$a") $([ $o = 1 ] && echo first || echo second): none either way" || { echo "FAIL alone, order $o: $N"; R=1; }; done
+    # A number of LLVM's tables (0x11e000010) now and then falls on a symbol where the libraries were loaded, 1 run in 160: a real pointer is there in every run.
+    for o in 1 0; do for k in 1 2 3; do N=$("$T/t" "$T/alone/libLLVM.dylib" "$a" $o); [ "$N" = "0 0" ] && break; done; [ "$N" = "0 0" ] && echo "ok   alone, $(basename "$a") $([ $o = 1 ] && echo first || echo second): none either way" || { echo "FAIL alone, order $o: $N"; R=1; }; done
 done
 python3 -I "$HERE/../../build/llvm_alone.py" "$T/alone/libLLVM.dylib" "$T/again" | grep -q ' 0 weak imports bound to itself, 0 ' && echo "ok   a file already done has nothing left to change" || { echo "FAIL a second pass changes it"; R=1; }
 [ $R = 0 ] && echo "all ok" || echo FAILED; exit $R

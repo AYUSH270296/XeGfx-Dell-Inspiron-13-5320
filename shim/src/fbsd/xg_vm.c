@@ -60,6 +60,7 @@ struct xg_pgstat xg_pgstat[XG_PG_N];	/* debug.xegfx_pages */
 int xg_vm_chunk;			/* debug.xegfx_vm_chunk: pages per object page chunk, 0 = off */
 int xg_vm_hold_block = 1;	/* debug.xegfx_hold_block: user pages held in blocks (xg_hold.h); 0 = one by one */
 int xg_vm_dry;			/* debug.xegfx_vm_dry: 1 = the pool is empty: zero a freed chunk or wait a moment for a new one; 0 = single pages at once */
+int xg_vm_kpages;		/* debug.xegfx_vm_kpages: freed single pages of kernel memory kept for the next caller (0 = none) */
 int xg_vm_stretch;		/* debug.xegfx_vm_stretch: 1 = the pages of an object in stretches (xg_stretch.h); 0 = one by one */
 int xg_vm_guard;			/* debug.xegfx_vm_guard: 1 (set at start) = no contiguous search in the caller, earlier refill */
 
@@ -1250,6 +1251,10 @@ xg_vm_defaults(void)
 		atomic_store_rel_int(&xg_vm_dry, 1);
 		printf("xegfx: vm: -xegfxvmdry: an empty pool is waited for, briefly\n");
 	}
+	if (xg_vm_x_boot_flag("-xegfxvmkpages")) {
+		(void)xg_vm_kpages_set(256);
+		printf("xegfx: vm: -xegfxvmkpages: up to 256 freed kernel pages kept\n");
+	}
 	if (xg_vm_x_boot_flag("-xegfxnochunk")) {
 		printf("xegfx: vm: -xegfxnochunk: one IOKit allocation per object page, no pool\n");
 		return;
@@ -1789,6 +1794,83 @@ xg_vm_kmap_take(vm_offset_t kva, int kind)
 	return (k);
 }
 
+/*
+ * debug.xegfx_vm_kpages (off by default): the list of the pages of a picture is built from single pages of kernel memory,
+ * 128 entries in each, and trimmed right after: 64 of them allocated and freed for one picture of 3840x2160. Each one is a
+ * whole IOKit allocation, about 26 us to make and 34 to give back. So up to xg_vm_kpages freed ones stay here, still in
+ * the run table, and the next caller that asks for a plain page gets one of them. No lock: a slot is taken and filled
+ * by one atomic exchange, and the count and the top are only where to look first.
+ */
+#define XG_VM_KPAGES_MAX	512u
+static struct xg_vm_kmap *xg_kpage_slot[XG_VM_KPAGES_MAX];
+static u_int xg_kpage_top;
+static int xg_kpage_n;
+
+static bool
+xg_vm_kpage_put(struct xg_vm_kmap *k)
+{
+	u_int top = __atomic_load_n(&xg_kpage_top, __ATOMIC_RELAXED);
+
+	if (k->size != PAGE_SIZE || pmap_page_get_memattr(&k->run->pages[0]) != VM_MEMATTR_DEFAULT ||
+	    __atomic_load_n(&xg_kpage_n, __ATOMIC_RELAXED) >= __atomic_load_n(&xg_vm_kpages, __ATOMIC_RELAXED))
+		return (false);
+	for (u_int i = 0; i < XG_VM_KPAGES_MAX; i++) {
+		struct xg_vm_kmap *none = NULL;
+		u_int at = (top + i) % XG_VM_KPAGES_MAX;
+
+		if (__atomic_load_n(&xg_kpage_slot[at], __ATOMIC_RELAXED) == NULL &&
+		    __atomic_compare_exchange_n(&xg_kpage_slot[at], &none, k, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {
+			__atomic_fetch_add(&xg_kpage_n, 1, __ATOMIC_RELAXED);
+			__atomic_store_n(&xg_kpage_top, at + 1, __ATOMIC_RELAXED);
+			return (true);
+		}
+	}
+	return (false);
+}
+
+static struct xg_vm_kmap *
+xg_vm_kpage_take(void)
+{
+	u_int top = __atomic_load_n(&xg_kpage_top, __ATOMIC_RELAXED);
+
+	if (__atomic_load_n(&xg_kpage_n, __ATOMIC_RELAXED) <= 0)
+		return (NULL);
+	for (u_int i = 1; i <= XG_VM_KPAGES_MAX; i++) {
+		u_int at = (top - i) % XG_VM_KPAGES_MAX;
+		struct xg_vm_kmap *k;
+
+		if (__atomic_load_n(&xg_kpage_slot[at], __ATOMIC_RELAXED) != NULL &&
+		    (k = __atomic_exchange_n(&xg_kpage_slot[at], NULL, __ATOMIC_ACQUIRE)) != NULL) {
+			__atomic_fetch_sub(&xg_kpage_n, 1, __ATOMIC_RELAXED);
+			__atomic_store_n(&xg_kpage_top, at, __ATOMIC_RELAXED);
+			return (k);
+		}
+	}
+	return (NULL);
+}
+
+static void
+xg_vm_kpage_drop(struct xg_vm_kmap *k)
+{
+	k->run->nlive = 1;
+	xg_vm_run_destroy(k->run);
+	free(k, M_XGVM);
+}
+
+/* pages over a lower limit go back to IOKit; one put away at the same moment by another thread stays until it is asked for */
+int
+xg_vm_kpages_set(int n)
+{
+	struct xg_vm_kmap *k;
+
+	if (n < 0 || n > (int)XG_VM_KPAGES_MAX)
+		return (EINVAL);
+	__atomic_store_n(&xg_vm_kpages, n, __ATOMIC_RELAXED);
+	while (__atomic_load_n(&xg_kpage_n, __ATOMIC_RELAXED) > n && (k = xg_vm_kpage_take()) != NULL)
+		xg_vm_kpage_drop(k);
+	return (0);
+}
+
 void *
 kmem_alloc_contig(vm_size_t size, int flags, vm_paddr_t low, vm_paddr_t high, u_long alignment,
     vm_paddr_t boundary, vm_memattr_t memattr)
@@ -1798,6 +1880,19 @@ kmem_alloc_contig(vm_size_t size, int flags, vm_paddr_t low, vm_paddr_t high, u_
 	void *kva;
 
 	size = round_page(size);
+	if (size == PAGE_SIZE && low == 0 && high == ~(vm_paddr_t)0 && alignment <= PAGE_SIZE && memattr == VM_MEMATTR_DEFAULT &&
+	    (k = xg_vm_kpage_take()) != NULL) {
+		if (xg_vm_kmap_insert(k) != 0) {	/* no memory for the table: neither would a new page find any */
+			xg_vm_kpage_drop(k);
+			return (NULL);
+		}
+		memset(&k->run->pages[0], 0, sizeof(k->run->pages[0]));	/* as in a new run */
+		xg_vm_page_init(&k->run->pages[0], k->pa, VM_MEMATTR_DEFAULT);
+		k->run->pages[0].ref_count = 1;
+		if ((flags & M_ZERO) != 0)
+			memset((void *)k->kva, 0, size);
+		return ((void *)k->kva);
+	}
 	if (size == 0 || (k = malloc(sizeof(*k), M_XGVM, M_NOWAIT | M_ZERO)) == NULL)
 		return (NULL);
 	r = xg_vm_run_alloc(atop(size), low, high, MAX(alignment, PAGE_SIZE), boundary, memattr, XG_RUN_KMEM,
@@ -1840,9 +1935,8 @@ kmem_free(void *addr, vm_size_t size)
 		}
 		panic("xegfx: vm: kmem_free(%p, %lu) of memory kmem_alloc_contig did not return", addr, (u_long)size);
 	}
-	k->run->nlive = 1;
-	xg_vm_run_destroy(k->run);
-	free(k, M_XGVM);
+	if (!xg_vm_kpage_put(k))
+		xg_vm_kpage_drop(k);
 }
 
 void *

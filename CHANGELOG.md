@@ -60,6 +60,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   96 MB at 3200x1800, 128 MB at 3840x2160, never more than 1/64 of the memory (or 64 MB), and it shrinks again with a smaller desktop.
   On the G15 at 3840x2160, with the size set by hand to 128 MB: the first submission over four new full-screen textures took 35.7 ms instead of 51.8, over three 24.6 instead of 31.3; with one or two about the same.
   A size written to `debug.xegfx_vm_pool` stays until the next boot (`-1` follows the desktop again); `-xegfxfixedpool` keeps 64 MB.
+- **A switch, off, for the list of a new picture's pages** (boot-arg `-xegfxvmkpages`, or `sudo sysctl debug.xegfx_vm_kpages=256`). The driver writes that list in pieces of 4 KB, 64 of them for a picture of 3840x2160, and trims it
+  right after. Each piece was a whole IOKit allocation: on the G15 the list took 1.7 ms to make and 2.2 ms to trim, of the 9.6 ms the pages of such a picture cost. With the switch up to 256 freed pieces (1 MB) wait for the next picture.
+  Tested outside the kernel with the driver's own code, six threads, three sanitizers and seven deliberate mistakes that the test catches. **Built, not run on a machine yet**: no gain measured.
 - **A switch, off, for when the store of ready pages runs dry** (boot-arg `-xegfxvmdry`, or `sudo sysctl debug.xegfx_vm_dry=1`). Four new pictures of 3840x2160 at once are twice the store at 1920x1080, and an app
   that keeps making them never lets it fill. The driver then took the rest page by page, inside the submission, at about 12 us a page; the thread that fills the store does it at 2.8. With the switch the submission first
   takes a block that was just freed and clears it itself, then looks for a new one for up to 0.2 ms; a thread that does not deliver (memory nearly full) is not waited for again for 50 ms, and the driver goes on

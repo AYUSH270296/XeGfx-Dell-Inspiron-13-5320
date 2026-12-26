@@ -1406,8 +1406,8 @@ xegfx_pages_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *req)
 	unsigned long clean, dirty;
 
 	xg_vm_pool_info(&mb, &clean, &dirty);
-	int n = snprintf(b, size, "chunk %d pool_mb %d clean_pages %lu dirty_pages %lu stretch %d dry %d", xg_vm_chunk, mb,
-	    clean, dirty, xg_vm_stretch, xg_vm_dry);
+	int n = snprintf(b, size, "chunk %d pool_mb %d clean_pages %lu dirty_pages %lu stretch %d dry %d kpages %d", xg_vm_chunk, mb,
+	    clean, dirty, xg_vm_stretch, xg_vm_dry, xg_vm_kpages);
 
 	for (int i = 0; i < XG_PG_N && n < size; i++)
 		n += snprintf(b + n, size - n, " | %s calls %llu us %llu pages %llu slow %llu max %llu of %llu", name[i],
@@ -1463,6 +1463,18 @@ SYSCTL_INT(_debug, OID_AUTO, xegfx_hold_block, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_
     "1 = user memory held for the GPU as contiguous blocks, not page by page");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_vm_stretch, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_stretch, 0,
     "1 = the pages of a GEM object taken and given back a run at a time, not one by one (off by default)");
+static int
+xegfx_vm_kpages_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *req)
+{
+	int n = xg_vm_kpages, err;
+
+	if ((err = sysctl_handle_int(oidp, &n, 0, req)) != 0 || req->newptr == USER_ADDR_NULL)
+		return err;
+	xg_td_in in(XG_TD_MUST);
+	return xg_vm_kpages_set(n);
+}
+SYSCTL_PROC(_debug, OID_AUTO, xegfx_vm_kpages, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
+    xegfx_vm_kpages_sysctl, "I", "freed single pages of kernel memory kept for the next list of a picture's pages (0 = none, the default; up to 512)");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_vm_dry, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_dry, 0,
     "1 = when the pool of ready pages is empty, zero a freed chunk or wait up to 0.2 ms for a new one, not page by page (off by default)");
 /* </wtl> */
@@ -1489,7 +1501,7 @@ static struct sysctl_oid *const gOids[] = {
 	&sysctl__debug_xegfx_trace,
 	&sysctl__debug_xegfx_spin,
 	&sysctl__debug_xegfx_eb,
-	&sysctl__debug_xegfx_pages, &sysctl__debug_xegfx_threads, &sysctl__debug_xegfx_vm_chunk, &sysctl__debug_xegfx_vm_pool, &sysctl__debug_xegfx_vm_guard, &sysctl__debug_xegfx_vm_dry, &sysctl__debug_xegfx_hold_block, &sysctl__debug_xegfx_vm_stretch,
+	&sysctl__debug_xegfx_pages, &sysctl__debug_xegfx_threads, &sysctl__debug_xegfx_vm_chunk, &sysctl__debug_xegfx_vm_pool, &sysctl__debug_xegfx_vm_guard, &sysctl__debug_xegfx_vm_dry, &sysctl__debug_xegfx_vm_kpages, &sysctl__debug_xegfx_hold_block, &sysctl__debug_xegfx_vm_stretch,
 	&sysctl__debug_xegfx_pm, &sysctl__debug_xegfx_pm_test, &sysctl__debug_xegfx_pm_info,
 	&sysctl__debug_xegfx_busy, &sysctl__debug_xegfx_freq, &sysctl__debug_xegfx_freq_min, &sysctl__debug_xegfx_freq_max, &sysctl__debug_xegfx_freq_boost,
 };

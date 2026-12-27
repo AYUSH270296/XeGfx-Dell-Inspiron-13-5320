@@ -2,7 +2,7 @@
 
 Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the test laptop (Legion 5 15IAX10, Arrow Lake iGPU `8086:7D67`); "built" means it compiled and has not been run. Prereleases with a binary: v0.0.27, v0.0.35, v0.0.36, v0.0.38, v0.0.45, v0.0.46 and v0.0.47.
 
-## rodgod-rr, 0.3.1 (not released)
+## rodgod-rr 0.3.1 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)
 
 - **An app no longer waits for the GPU at each update of its window, by default** (it needed 32768 and 262144 in the second number of `xe-live`). WindowServer waits instead, only for the windows it is about to read and only
   when they are not ready. In daily use on the G15 since December 24, 262144 since December 25. There, at 120 Hz, a window full of text: growing 51 -> 58 frames per second, a steady resize 79 -> 87. `echo 0 | sudo tee /Library/GPUBundles/nvmtl-xe/xe-live` turns it off

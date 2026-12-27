@@ -125,7 +125,7 @@ Do not run `spindump` or `stackshot` while the driver is loaded: they have panic
 | `-xegfxvtd` | starts even when VT-d translates the iGPU's memory addresses, which XeGfx does not support (it stops and says so in the log) |
 | `-xegfxfixedpool` | the store of ready pages stays at its boot size instead of growing with a large desktop |
 | `xegfxmux=1` | **beta, needs more testing:** moves the built-in panel of a laptop with a display mux to the NVIDIA GPU and back while macOS runs (off by default; tested on one laptop; `xegfx-mux nvidia`, `intel`, `status`, see [INSTALL](docs/INSTALL.md); needs the two NullMoth kexts that come in the zip, `instalar.sh mux`, and `nvfbmuxpanel=1 nvrmmux=1 nvrmacpibl=1`) |
-| `xegfxboost=0` | turns off a step that is on by default after 0.3.0 (up to 0.3.0 it needs `xegfxboost=1`): the GPU's minimum clock goes up while the desktop's frames are late, and down 200 ms after the last one. Smoother window animations; a load late for more than 10 s, such as a video, does not keep it up |
+| `xegfxboost=0` | turns off a step that is on by default since 0.3.1 (up to 0.3.0 it needs `xegfxboost=1`): the GPU's minimum clock goes up while the desktop's frames are late, and down 200 ms after the last one. Smoother window animations; a load late for more than 10 s, such as a video, does not keep it up |
 | `xegfxpm=0` | does not take the GPU down before a sleep and bring it up after it, as versions up to 0.3.0 did unless `xegfxpm=1` was set. `2` also puts its PCI function in D3 |
 | `xeintelfbhidpi=1` | HiDPI modes, off by default: sharper, but heavy for small GPUs |
 | `xegfxagdc_fbcapex=0` | colour profile, Night Shift and gamma back on the GPU; try it if colours look wrong |
@@ -136,7 +136,7 @@ Do not run `spindump` or `stackshot` while the driver is loaded: they have panic
 
 ### If parts of the screen are black or missing
 
-Seven switches that make the desktop cheaper are on by default since 0.1.6, and after 0.3.0 also the ones that let an app go
+Seven switches that make the desktop cheaper are on by default since 0.1.6, and since 0.3.1 also the ones that let an app go
 on without waiting for the GPU and cut CPU work per frame. This turns them all off, without a restart; then please [tell us](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues):
 
 ```

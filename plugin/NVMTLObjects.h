@@ -144,7 +144,7 @@ static int nvmtl_tile_born(IOSurfaceRef surf, uint32_t w, uint32_t h, uint32_t b
   NSMutableArray *_handlers;
   NSMutableArray *_scratch;
   NSMutableSet *_resources;
-  NSMutableSet *_surfDirty;
+  NSMutableSet *_surfDirty; BOOL _sawSurf;   // _sawSurf <wtl/>: a surface was read or written
   NSMutableSet *_surfOverwrites; // contents defined by writes recorded in this command buffer
   unsigned _nEnc, _nEnd, _nHandlers, _nStatus, _nEnqueue, _nLabel, _nPresent, _nWait;
   unsigned _nEncSealed;

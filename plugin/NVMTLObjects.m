@@ -1403,6 +1403,7 @@ static void nvmtl_surf_dirty(NVMTLCommandBuffer *cb, NVMTLTexture *t) {
     if (!r->_surf) return;
     nvmtl_surface_fetch(r);   // <wtl/>
     nvmtl_scr_touch(cb, r, 1);   // <wtl/>
+    cb->_sawSurf = YES;   // <wtl/>
     if (!cb->_surfDirty) cb->_surfDirty = [NSMutableSet new];
     [cb->_surfDirty addObject:r];
 }
@@ -1591,6 +1592,7 @@ static void nvmtl_surface_in_for_cb(NVMTLCommandBuffer *cb, NVMTLTexture *t) {
     if (r->_surf && !cb->_c.scr_hold) nvmtl_surf_diag(r->_surf, (__bridge const void *)r, NVMTL_SD_READ);   // <wtl/>
     if (cb && r->_surf && [cb->_surfOverwrites containsObject:r]) return;
     nvmtl_rw_note(cb, r);   // <wtl/>
+    if (cb && r->_surf) cb->_sawSurf = YES;   // <wtl/>
     // A prior committed buffer defines this GPU backing's contents.
     // Importing the old CPU surface here would run ahead of this buffer and
     // overwrite that earlier GPU write. Queue order or the application's event supplies the dependency.
@@ -8431,6 +8433,8 @@ static void nvmtl_late_present(void) {
 // that says when to read this file again is read once per command buffer, not at every bind and draw; a finished command buffer is freed without
 // the lock that a submit holds. 16777216, likewise: a shader's own samplers are bound once, not at every draw
 // (nvmtl_bind_embedded). 134217728, for WindowServer, off by default: a queue of its that asked for no GPU priority works one band above the apps (nvmtlBand).
+// 268435456, for WindowServer, re-read, off by default: CoreAnimation's wait for the GPU in the middle of a frame is skipped (nvmtl_ca_periodic). 536870912, for
+// the other processes, likewise: a command buffer that touches no surface does not hold the app at commit (nvmtl_bare_nowait).
 // 512 constant tables read as one block; read when the process starts, so it needs a restart to change (WindowServer survives a logout).
 // 2097152 surface textures kept 1.5 s for the next wrap (NVMTLDevice.m), 268435456 half constants read together, 536870912 shared blocks, 1073741824 list of the memory in use.
 #define NVMTL_XE_LIVE_DEFAULT (512u | 8192u | 16384u | 2097152u | 33554432u | 67108864u | 268435456u | 536870912u | 1073741824u)
@@ -8557,12 +8561,49 @@ static BOOL nvmtl_ws_read_back(NVMTLCommandBuffer *cb) {
     }
     return wait;
 }
+// <wtl> That wait is for windows, yet it also held an app at every command buffer that draws into textures of its own and touches no surface
+// at all, not even to read one: nobody outside the process can see those. 536870912 in xe-live's second number, off by default: they do
+// not wait. NVMTL_BARE_NOWAIT=0|1 for one process. Counted either way.
+static BOOL nvmtl_bare_nowait(void) {
+    static int env = -2; if (env == -2) { const char *e = getenv("NVMTL_BARE_NOWAIT"); env = e && (*e == '0' || *e == '1') ? *e - '0' : -1; }
+    return env >= 0 ? env : (nvmtl_xe_live2_raw() & 536870912u) != 0;
+}
+static _Atomic unsigned long long gCommits, gBare, gBareNs;
+static void nvmtl_bare_count(uint64_t ns) {
+    const unsigned long long n = atomic_fetch_add(&gBare, 1) + 1, t = atomic_fetch_add(&gBareNs, ns) + ns;
+    if (n == 64 || n % 4096 == 0) nvlog_raw("no window: %llu of %llu commits touched none; the GPU was waited for %llu ms in them", n, atomic_load(&gCommits), t / 1000000);
+}
+// CoreAnimation, on a GPU that is not Apple's, submits every 64 changes of target within a frame and every 128 also waits for the GPU
+// (Context::prepare_destination_ -> MetalContext::finish -> here): the whole frame stops. Its other uses of finish read the picture or tear
+// down, and go on waiting. That caller is known by what it has just done: two divisions of the count, with the edx = 0 before each, in the
+// 96 bytes before the call returns. A macOS where that differs waits as before. 268435456 in xe-live's second number, off by default: it
+// does not wait. NVMTL_FINISH_SKIP=0|1 for one process, which also looks outside WindowServer. Counted either way.
+static int nvmtl_finish_env(void) { static int env = -2; if (env == -2) { const char *e = getenv("NVMTL_FINISH_SKIP"); env = e && (*e == '0' || *e == '1') ? *e - '0' : -1; } return env; }
+static BOOL nvmtl_ca_code(const void *p) {   // is this in QuartzCore? Asked for few addresses
+    static _Atomic(const void *) yes[4], no; for (int i = 0; i < 4; i++) if (atomic_load(&yes[i]) == p) return YES;
+    if (atomic_load(&no) == p) return NO;
+    Dl_info d; const BOOL in = dladdr(p, &d) && d.dli_fname && strstr(d.dli_fname, "/QuartzCore.framework/");
+    if (!in) { atomic_store(&no, p); return NO; }
+    static _Atomic unsigned k; atomic_store(&yes[atomic_fetch_add(&k, 1) & 3], p); return YES;
+}
+static BOOL nvmtl_ca_periodic(const unsigned char *p) {
+    if (!p || !nvmtl_ca_code(p)) return NO;
+    int n = 0; for (const unsigned char *q = p - 96; q + 4 <= p; q++) if (q[0] == 0x31 && q[1] == 0xd2 && q[2] == 0xf7 && (q[3] & 0xf8) == 0xf0) n++;   // xorl %edx, %edx; divl reg
+    return n >= 2;
+}
+static void nvmtl_ca_periodic_count(uint64_t ns) {
+    static _Atomic unsigned long long N, T; const unsigned long long n = atomic_fetch_add(&N, 1) + 1, t = atomic_fetch_add(&T, ns) + ns;
+    if (n <= 2 || n % 256 == 0) nvlog_raw("CoreAnimation: %llu waits in the middle of a frame, %llu ms in all%s", n, t / 1000000, ns ? "" : " (skipped)");
+}
+// </wtl>
 - (void)commit { NVPROF(NVP2_COMMIT);
     BOOL surf = _surfDirty.count > 0;
     if (!surf) for (NVMTLSubmissionPart *p in _parts) if ([p isKindOfClass:[NVMTLSubmissionPart class]] && p->surfaces.count) { surf = YES; break; }
     nvmtl_xe_race_watch(self);
     if (nvmtl_cbt_on() && !_cbtCommit) _cbtCommit = nvmtl_cbt_now();
     const BOOL readBack = nvmtl_ws_read_back(self);   // before the submit: completion clears the parts
+    const BOOL bare = !surf && !_sawSurf && !_present && !_presentations.count && nvmtl_xe_app_wait() && !nvmtl_xe_live_mask();   // <wtl/>
+    if (nvmtl_xe_app_wait()) atomic_fetch_add(&gCommits, 1);   // <wtl/>
     nvmtl_rw_wait(self); const BOOL left = nvmtl_rw_leave(self);   // <wtl> WindowServer may wait for this app's window instead (xg_readerwait.h) </wtl>
     [self nvmtlSubmitWithEvents];
     if (readBack && !(nvmtl_xe_live_raw() & 65536)) {   // bit 65536 in xe-live: off, for an A/B
@@ -8575,7 +8616,9 @@ static BOOL nvmtl_ws_read_back(NVMTLCommandBuffer *cb) {
     }
     { const unsigned m = nvmtl_xe_live_mask();
       if ((m && ((m & 8) || (_xeKinds & m))) || (nvmtl_xe_app_wait() && !left && !(nvmtl_xe_live_raw() & 64) && (surf || (_xeKinds & 4))))
-          [self nvmtlWaitExecuted]; }   // <wtl/> not waitUntilCompleted: an app may hold a lock around commit that its own handler takes (Roblox, issue 33)
+          { if (!bare) [self nvmtlWaitExecuted];   // <wtl>
+            else if (nvmtl_bare_nowait()) nvmtl_bare_count(0);
+            else { const uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW); [self nvmtlWaitExecuted]; nvmtl_bare_count(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0); } } }   // </wtl> not waitUntilCompleted: an app may hold a lock around commit that its own handler takes (Roblox, issue 33)
     // NVMTL_DEBUG_WAIT_EACH=1: every command buffer is waited for and its completion traced, so a GPU hang is pinned to
     // the command buffer (and the debug groups traced before it) that never finished. A diagnostic: it serialises the app.
     static int each = -1; if (each < 0) { const char *e = getenv("NVMTL_DEBUG_WAIT_EACH"); each = e && e[0] == '1'; }
@@ -8667,11 +8710,17 @@ static int nvmtl_free_quiet(void) {
     [_completionCondition unlock];
 }
 - (void)waitUntilCompleted {
+    // <wtl> the frame above ours is only looked at when we were called from QuartzCore, whose functions keep rbp
+    static int ws = -1; if (ws < 0) ws = nvmtl_vk_vendor() == 0x8086 && ((getprogname() && !strcmp(getprogname(), "WindowServer")) || nvmtl_finish_env() >= 0);
+    const BOOL periodic = ws && nvmtl_ca_code(__builtin_return_address(0)) && nvmtl_ca_periodic(__builtin_return_address(1));
+    if (periodic && (nvmtl_finish_env() >= 0 ? nvmtl_finish_env() : (nvmtl_xe_live2_raw() & 268435456u) != 0)) { nvmtl_ca_periodic_count(0); return; }
+    const uint64_t per0 = periodic ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0;   // </wtl>
     const uint64_t cbt0 = nvmtl_cbt_on() ? nvmtl_cbt_now() : 0;
     _nWait++; [_completionCondition lock];
     while (!_completionReady) [_completionCondition wait];
     [_completionCondition unlock];
     dispatch_group_wait(_callbackGroup, DISPATCH_TIME_FOREVER);
+    if (periodic) nvmtl_ca_periodic_count(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - per0);   // <wtl/>
     if (cbt0) nvmtl_cbt_line("W %llu %llu %llu\n", (unsigned long long)_cbtSeq, (unsigned long long)cbt0, (unsigned long long)nvmtl_cbt_now());
 }
 - (void)waitUntilScheduled {

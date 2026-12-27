@@ -35,9 +35,10 @@ let argList12 = "249881", argInfos: [ArgInfo] = [
         what: Loc("O normal é o driver desligar a GPU antes do sono e ligá-la na volta. Sem isso, em alguns notebooks a GPU não volta.", "Normally the driver takes the GPU down before a sleep and brings it up after it. Without that, the GPU does not come back on some laptops."),
         picks: [ArgPick(value: "2", text: Loc("Também em D3: funciona, sem ganho conhecido", "In D3 too: works, no known gain")), ArgPick(value: "0", text: Loc("Não desligar, como até a 0.3.0", "Leave it up, as until 0.3.0"))]),
     // performance
-    ArgInfo(id: "boost", use: .speed, args: ["xegfxboost=1"], title: Loc("Animações mais suaves", "Smoother animations"),
-        what: Loc("Sobe o relógio mínimo da GPU enquanto as janelas estão atrasadas e o devolve 0,2 s depois. Com vídeo na tomada gastou no máximo 0,1 W a mais; na bateria não foi medido.",
-                  "Raises the GPU's lowest clock while windows are late and gives it back 0.2 s later. With video on AC it took 0.1 W more at most; not measured on battery.")),
+    ArgInfo(id: "boost", use: .speed, args: ["xegfxboost="], title: Loc("Relógio da GPU nas animações", "GPU clock in animations"),
+        what: Loc("O normal é subir o relógio mínimo da GPU enquanto as janelas estão atrasadas e devolvê-lo 0,2 s depois. Com vídeo na tomada gastou no máximo 0,1 W a mais; na bateria não foi medido.",
+                  "Normally the GPU's lowest clock goes up while windows are late and back 0.2 s later. With video on AC it took 0.1 W more at most; not measured on battery."),
+        picks: [ArgPick(value: "0", text: Loc("Não subir, como até a 0.3.0", "Do not raise it, as until 0.3.0")), ArgPick(value: "1", text: Loc("Subir: já é o normal", "Raise it: already the normal"))]),
     ArgInfo(id: "scaled", use: .speed, args: ["xegfxagdc_scaled=1"], title: Loc("Menos trabalho nas resoluções reduzidas", "Less work in scaled resolutions"),
         what: Loc("Quando a resolução não é a do painel, o macOS copia a tela inteira mais uma vez por quadro. Isto evita a cópia. Num Dell G15 em 3840x2160 o tempo da GPU caiu de 35 a 53%. Na resolução do painel nada muda.",
                   "When the resolution is not the panel's own, macOS copies the whole screen once more per frame. This avoids it. On a Dell G15 at 3840x2160 GPU time fell by 35 to 53%. At the panel's own resolution nothing changes."), beta: true),

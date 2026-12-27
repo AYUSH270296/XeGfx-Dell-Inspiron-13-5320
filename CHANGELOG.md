@@ -4,6 +4,11 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 
 ## rodgod-rr, 0.3.1 (not released)
 
+- **An app no longer waits for the GPU at each update of its window, by default** (it needed 32768 and 262144 in the second number of `xe-live`). WindowServer waits instead, only for the windows it is about to read and only
+  when they are not ready. In daily use on the G15 since December 24, 262144 since December 25. There, at 120 Hz, a window full of text: growing 51 -> 58 frames per second, a steady resize 79 -> 87. `echo 0 | sudo tee /Library/GPUBundles/nvmtl-xe/xe-live` turns it off
+  together with the other switches. Who already has a file with numbers in it keeps those numbers: add 294912 to the second one, if it is not there yet.
+- **The GPU's clock goes up while the desktop's frames are late, by default** (it needed `xegfxboost=1`; `xegfxboost=0` turns it off, and so does `sudo sysctl debug.xeaccel_boost=0` until the next start).
+  In daily use on the G15 since December 24. At most 0.1 W more with a video on AC power; not measured on battery, nor on a machine with a larger GPU.
 - **GC6 for a laptop's NVIDIA GPU: it sleeps while no app uses it, and powers off where the laptop allows it. Beta, off by default** (`nvrmgc6=1`), tested on one laptop only.
   It needs the two NullMoth kexts in the zip, changed by us, and no kext written for one laptop. Where the power cannot be cut the GPU stays in GC6, still powered, and the driver says why.
   A start guard counts each start with it: if the Mac hangs before the start is confirmed, the next one comes up without GC6, until you allow it again. A hang during the sleep of the Mac is not covered.
@@ -108,7 +113,7 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   2.8 ms or more per frame on the G15 with the 3840x2160 desktop, and none in 1920x1080. With the switch the answer gives the mode's size, as Apple's Tiger Lake driver does. The copy is gone, and WindowServer
   now draws straight into the X-tiled screen, which is faster per pixel. GPU time per frame on the G15 (16 EU, 3840x2160 desktop, 60 Hz, one run each way in the same boot): moving a window 8.5 -> 4.0 ms,
   changing its content 9.5 -> 5.6 ms, resizing it 25.2 -> 16.3 ms (33 -> 47 frames per second). In the panel's own size the answer is the same as before, byte for byte. One sleep in Deep Idle with it on came back well. Not tried yet in long use.
-- **A switch, off, for windows that take longer to draw** (262144 of the second number in `xe-live`, only with 32768, re-read while running). With 32768 WindowServer waits for an app's window instead of the app,
+- **Windows that take longer to draw** (262144 of the second number in `xe-live`, only with 32768, re-read while running; both on by default now). With 32768 WindowServer waits for an app's window instead of the app,
   but a single window that took over 6 ms gave the wait back to the app for half a second. In a 3840x2160 desktop one in ten takes that long, so the app was waiting by itself nearly all the time.
   The limit is now three quarters of the display's frame (6.2 ms at 120 Hz, 12.5 at 60) and one late window is not enough. On the G15 (3840x2160, 60 Hz, a window with text resized without pause, 4 runs each way
   in one process with the installed WindowServer): 42 -> 49 steps and 40 -> 46 frames per second. With a second window moving at the same time there was no gain and no loss. A program that takes 15 ms or more per frame waits by itself, as before.

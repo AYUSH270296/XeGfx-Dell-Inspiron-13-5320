@@ -3,7 +3,7 @@
 // commit and again before "scheduled": with text on screen, about half of each animation step (the CPU could have been drawing the
 // next one). Here the app hands a CoreAnimation layer over at once and WindowServer waits, at its own commit, for what it is about to
 // read and is still being drawn (nvmtl_busy_tag, which every commit already writes on the surface).
-// xe-live's second number, 32768, off by default, re-read while running. NVMTL_READER_WAITS=0|1 for one process. For tests: 2
+// xe-live's second number, 32768, on by default (without the file), re-read while running. NVMTL_READER_WAITS=0|1 for one process. For tests: 2
 // leaves without asking whether the compositor waits, 3 also without looking at who asks for "scheduled"; both must show unfinished frames.
 //
 // An app leaves its wait to the reader only when all of this holds; otherwise it waits as before:

@@ -8424,7 +8424,7 @@ static void nvmtl_late_present(void) {
 // 128, for the other processes, read when each starts: small tables that grow, and system Metal libraries mapped (nvmtl_small_start, off by default);
 // 256, likewise: what a shader declares but cannot use costs nothing (nvmtl_live_reads, off by default); 512 for WindowServer and 1024 for the other
 // processes, read when each starts: the GuC low latency hint (nvmtl_vk.c, off by default); 32768, re-read like the first number: WindowServer waits for
-// the windows it reads, not the apps that drew them (xg_readerwait.h, off by default); 262144: with 32768, for how long depends on the display's rate;
+// the windows it reads, not the apps that drew them (xg_readerwait.h); 262144: with 32768, for how long depends on the display's rate (both on without the file);
 // 524288, for the other processes, read when each starts: an app's window drawn over what it held goes through a tiled image where that pays (xg_apptile.h, off by default);
 // 1048576, likewise: they count such windows and say so in the system log. A file without it means 0; no file means 1.
 // 2097152, 4194304 and 8388608, everywhere, re-read like the first number, off by default: descriptor sets taken two at a time, not 32 (nvmtl_vk.c); the clock
@@ -8434,6 +8434,8 @@ static void nvmtl_late_present(void) {
 // 512 constant tables read as one block; read when the process starts, so it needs a restart to change (WindowServer survives a logout).
 // 2097152 surface textures kept 1.5 s for the next wrap (NVMTLDevice.m), 268435456 half constants read together, 536870912 shared blocks, 1073741824 list of the memory in use.
 #define NVMTL_XE_LIVE_DEFAULT (512u | 8192u | 16384u | 2097152u | 33554432u | 67108864u | 268435456u | 536870912u | 1073741824u)
+// The second number without the file: one CPU mapping per slab, and WindowServer waits for the windows it reads (32768, 262144) instead of the apps.
+#define NVMTL_XE_LIVE2_DEFAULT (1u | 32768u | 262144u)
 // </wtl>
 static _Atomic unsigned gXeLive2;   // <wtl> the second number as it is now, for the switches that may change while WindowServer runs (4)
 static _Atomic unsigned gXeLive;   // <wtl> the first number
@@ -8450,7 +8452,7 @@ static void nvmtl_xe_live_tick(void) {
             else { int got = 0; FILE *f = fopen("/Library/GPUBundles/nvmtl-xe/xe-live", "r");
                    if (f) { got = fscanf(f, "%u %u", &m, &m2); if (got < 1) m = 0; if (got < 2) m2 = 0; fclose(f); }
                    if (f && got < 1 && !empty) { empty = 1; fresh = 0; } else { empty = 0; mt = at; } }
-        } else { if (errno == ENOENT) m = NVMTL_XE_LIVE_DEFAULT; mt = -1; }
+        } else { if (errno == ENOENT) { m = NVMTL_XE_LIVE_DEFAULT; m2 = NVMTL_XE_LIVE2_DEFAULT; } mt = -1; }
         if (fresh) atomic_store(&gXeLive2, m2);   // <wtl/>
         if (fresh && m != atomic_exchange(&gXeLive, m)) nvlog("xe-live wait mask %u", m);
         // <wtl> after the numbers: a thread that sees it set finds them read
@@ -8470,7 +8472,7 @@ static unsigned nvmtl_xe_live_raw(void) { return nvmtl_xe_live_mask_r(1); }
 unsigned nvmtl_xe_live2_raw(void) { (void)nvmtl_xe_live_mask_r(1); return atomic_load(&gXeLive2); }   // <wtl/>
 unsigned nvmtl_xe_live_bits(void) { return nvmtl_xe_live_mask_r(1); }
 unsigned nvmtl_xe_live_second(void) {
-    unsigned a = 0, b = 0; FILE *f = fopen("/Library/GPUBundles/nvmtl-xe/xe-live", "r"); if (!f) return errno == ENOENT ? 1 : 0;   // no file: the default
+    unsigned a = 0, b = 0; FILE *f = fopen("/Library/GPUBundles/nvmtl-xe/xe-live", "r"); if (!f) return errno == ENOENT ? NVMTL_XE_LIVE2_DEFAULT : 0;   // no file: the default
     if (fscanf(f, "%u %u", &a, &b) != 2) b = 0;
     fclose(f); return b;
 }

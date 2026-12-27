@@ -12,6 +12,7 @@
 #include <machine/stdarg.h>
 #include "xg_xnu.h"
 #include "xg_pgstat.h"
+#include "xg_aging.h"
 
 void xg_kern_init(void);
 void xg_sched_init(void);
@@ -111,6 +112,10 @@ xg_start_stage(int stage)
 		xg_misc_init();
 		xg_task_init();
 		xg_vm_defaults();
+		if (xg_vm_x_boot_flag("-xegfxaging")) {
+			xg_aging_fair = 1;
+			printf("xegfx: -xegfxaging: a GPU context goes up a band by the time without service\n");
+		}
 		break;
 	case 3:
 		xg_pci_init();

@@ -34,6 +34,7 @@
 #include "i915_reg.h"
 #include "i915_irq.h"
 #include "i915_trace.h"
+#include "xg_aging.h"
 
 /**
  * DOC: GuC-based command submission
@@ -1389,16 +1390,22 @@ static ktime_t guc_engine_busyness(struct intel_engine_cs *engine, ktime_t *now)
 /*
  * XeGfx: the GuC's priority bands are strict. With Apple's four in use, a request in the last one waited 10 to 18 s
  * here, for as long as an ordinary app kept the engine busy (dpc_promote_time did not help). So one that has waited
- * this long goes up a band, never to 0, and its context with it, until it completes.
+ * this long goes up a band, never to 0, and its context with it, until it completes. "Waited": see xg_aging.h.
  */
 #define XG_AGING_PERIOD		msecs_to_jiffies(100)
 #define XG_AGING_NORMAL		msecs_to_jiffies(200)	/* 3 -> 2 */
 #define XG_AGING_KMD_NORMAL	msecs_to_jiffies(2000)	/* 2 -> 1 */
 
+#define XG_AGING_SEEN		1024	/* contexts, by GuC id; two on one place only fall back to the request's age */
+
 static struct xg_aging {
 	struct intel_guc *guc;
 	struct delayed_work work;
+	struct xg_aging_seen seen[XG_AGING_SEEN];	/* the worker's own */
 } xg_aging[I915_MAX_GT];	/* by GT */
+
+int xg_aging_fair;
+unsigned long long xg_aging_raised, xg_aging_spared;
 
 static void guc_enable_busyness_worker(struct intel_guc *guc)
 {
@@ -4362,9 +4369,13 @@ static void xg_aging_worker(struct work_struct *wrk)
 	struct intel_gt *gt = guc_to_gt(guc);
 	struct intel_context *ce;
 	struct i915_request *rq;
+	const bool fair = READ_ONCE(xg_aging_fair);
+	u32 on_gpu[I915_NUM_ENGINES], last_in, total;
+	struct intel_engine_cs *engine;
+	enum intel_engine_id id;
 	intel_wakeref_t wakeref;
 	unsigned long index, flags;
-	int srcu;
+	int srcu, n_on = 0;
 
 	wakeref = intel_runtime_pm_get_if_active(&gt->i915->runtime_pm);
 	if (!wakeref)
@@ -4372,21 +4383,49 @@ static void xg_aging_worker(struct work_struct *wrk)
 	if (intel_gt_reset_trylock(gt, &srcu))
 		goto err_trylock;
 
+	if (fair)
+		for_each_engine(engine, gt, id)
+			__get_engine_usage_record(engine, &last_in, &on_gpu[n_on++], &total);
+
 	xa_lock_irqsave(&guc->context_lookup, flags);
 	xa_for_each(&guc->context_lookup, index, ce) {
 		if (!kref_get_unless_zero(&ce->ref))
 			continue;
 		xa_unlock(&guc->context_lookup);
 
+		bool looked = false;
+		unsigned long since = 0;
+
 		spin_lock(&ce->guc_state.lock);
 		list_for_each_entry(rq, &ce->guc_state.requests, sched.link) {
 			const u8 prio = rq->guc_prio;
+			unsigned long limit;
 
-			if ((prio != GUC_CLIENT_PRIORITY_NORMAL && prio != GUC_CLIENT_PRIORITY_KMD_NORMAL) ||
-			    i915_request_completed(rq) ||
-			    !time_after(jiffies, rq->emitted_jiffies +
-					(prio == GUC_CLIENT_PRIORITY_NORMAL ? XG_AGING_NORMAL : XG_AGING_KMD_NORMAL)))
+			if (i915_request_completed(rq))
 				continue;
+			if (fair && !looked) {
+				/* its first unfinished request: it keeps the context pinned while this lock is held */
+				bool on = false;
+				int i;
+
+				for (i = 0; i < n_on; i++)
+					on |= on_gpu[i] == ce->guc_id.id;
+				since = xg_aging_since(&aging->seen[index % XG_AGING_SEEN], rq->fence.context,
+						       rq->fence.seqno, READ_ONCE(ce->lrc_reg_state[CTX_TIMESTAMP]),
+						       on, rq->emitted_jiffies, jiffies);
+				looked = true;
+			}
+
+			if (prio != GUC_CLIENT_PRIORITY_NORMAL && prio != GUC_CLIENT_PRIORITY_KMD_NORMAL)
+				continue;
+			limit = prio == GUC_CLIENT_PRIORITY_NORMAL ? XG_AGING_NORMAL : XG_AGING_KMD_NORMAL;
+			if (!time_after(jiffies, rq->emitted_jiffies + limit))
+				continue;
+			if (fair && !time_after(jiffies, since + limit)) {
+				xg_aging_spared++;
+				continue;	/* old only because of the context's own work before it */
+			}
+			xg_aging_raised++;
 			sub_context_inflight_prio(ce, prio);
 			rq->guc_prio = prio - 1;
 			add_context_inflight_prio(ce, rq->guc_prio);

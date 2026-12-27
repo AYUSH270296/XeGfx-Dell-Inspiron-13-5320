@@ -67,9 +67,13 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   96 MB at 3200x1800, 128 MB at 3840x2160, never more than 1/64 of the memory (or 64 MB), and it shrinks again with a smaller desktop.
   On the G15 at 3840x2160, with the size set by hand to 128 MB: the first submission over four new full-screen textures took 35.7 ms instead of 51.8, over three 24.6 instead of 31.3; with one or two about the same.
   A size written to `debug.xegfx_vm_pool` stays until the next boot (`-1` follows the desktop again); `-xegfxfixedpool` keeps 64 MB.
-- **A switch, off, that keeps the memory of dropped pictures for the next ones** (boot-arg `-xegfxvmkeep`, 1/32 of the memory, or `sudo sysctl debug.xegfx_vm_keep=<MB>`). Under five text-recognition programs at once
-  the desktop stayed at 120 frames a second, but a program that made a new picture could wait up to 2.1 s for its memory: everything dropped went back to macOS and was asked for again. Now it stays, zeroed before each use,
-  and what nobody needed for about 10 s goes back. Tested outside the kernel only (7,216 requests to the system became 132 in the same work); not yet run on a Mac.
+- **A switch, off, against an ordinary program waiting 2 s behind heavy ones** (boot-arg `-xegfxaging`, or `sudo sysctl debug.xegfx_aging=1`). The GPU's priorities are strict, so the driver moves up what has waited too long.
+  It went by the age of the request, and a program with seconds of its own work queued always has old requests. On the G15, five text-recognition programs went over every ordinary app that way, and each new picture of those
+  took 2,050 ms (5.7 ms at the priority above); the desktop, at the highest one, stayed at 120 frames a second. With the switch only a program that the GPU does not serve moves up.
+  In a simulated GPU running the driver's own code the wait goes from 2,060 ms to 10 ms, and one that really gets nothing still moves up. Not yet run on a Mac.
+- **A switch, off, that keeps the memory of dropped pictures for the next ones** (boot-arg `-xegfxvmkeep`, 1/32 of the memory, or `sudo sysctl debug.xegfx_vm_keep=<MB>`). Under the same five programs everything dropped
+  went back to macOS and was asked for again, up to 0.45 s in one submission. With the switch it stays, zeroed before each use, and what nobody needed for about 10 s goes back.
+  First measure on the G15, three pairs: no clear gain, because the wait above hid it. Leave it off for now.
 - **The GPU use no longer stops at 0 % after 16 minutes of work.** A sum overflowed at 960.8 s of busy time and `debug.xegfx_busy` stayed there until the next start, so the menu bar of XeGfx Setup showed an idle GPU.
   Seen on the G15, where the counter now goes on past that point; the new sum is also checked for a year of busy time.
 - **A switch, off, for the list of a new picture's pages** (boot-arg `-xegfxvmkpages`, or `sudo sysctl debug.xegfx_vm_kpages=256`). The driver writes that list in pieces of 4 KB, 64 of them for a picture of 3840x2160, and trims it

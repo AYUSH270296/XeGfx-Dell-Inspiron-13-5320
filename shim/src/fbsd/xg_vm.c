@@ -1014,7 +1014,7 @@ xg_pool_cap_runs(void)
 /*
  * debug.xegfx_vm_keep (MB, 0 = off, the default): programs that make and drop pictures all the time (text recognition, a
  * window that changes size) gave every chunk over the cap back to IOKit and asked for it again at once; with memory nearly
- * full that was up to 2 s in one execbuf (G15, 2026-12-26, five Vision programs: 108 GB made and dropped in 15 minutes).
+ * full that was up to 0.45 s in one execbuf (G15, 2026-12-26, five Vision programs: 108 GB made and dropped in 15 minutes).
  * So up to this much stays above the cap. Every XG_VM_KEEP_S seconds, and only while there is something above the cap, the
  * chunks that nobody needed since the last look go back. The thread never makes chunks for this part. xg_pool_mtx covers all.
  */

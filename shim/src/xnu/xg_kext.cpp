@@ -34,6 +34,7 @@
 #include "xg_td.h"
 #include "xg_vm_xnu.h"
 #include "xg_pgstat.h"
+#include "xg_aging.h"
 #include "xg_wait.h"
 
 /* the FreeBSD side cannot see XNU's headers, so the wait flags it uses are checked here */
@@ -1487,6 +1488,12 @@ xegfx_vm_keep_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *re
 }
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_vm_keep, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
     xegfx_vm_keep_sysctl, "I", "MB of freed picture memory kept above the pool for the next picture, for about 10 s (0 = none, the default)");
+SYSCTL_INT(_debug, OID_AUTO, xegfx_aging, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_aging_fair, 0,
+    "1 = a waiting GPU context goes up a priority band by the time without service; 0 = by the age of its request (default)");
+SYSCTL_QUAD(_debug, OID_AUTO, xegfx_aging_raised, CTLFLAG_RD | CTLFLAG_LOCKED, &xg_aging_raised,
+    "GPU requests that went up a priority band");
+SYSCTL_QUAD(_debug, OID_AUTO, xegfx_aging_spared, CTLFLAG_RD | CTLFLAG_LOCKED, &xg_aging_spared,
+    "looks at an old request whose context was being served, and stayed in its band");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_vm_dry, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_dry, 0,
     "1 = when the pool of ready pages is empty, zero a freed chunk or wait up to 0.2 ms for a new one, not page by page (off by default)");
 /* </wtl> */
@@ -1513,7 +1520,7 @@ static struct sysctl_oid *const gOids[] = {
 	&sysctl__debug_xegfx_trace,
 	&sysctl__debug_xegfx_spin,
 	&sysctl__debug_xegfx_eb,
-	&sysctl__debug_xegfx_pages, &sysctl__debug_xegfx_threads, &sysctl__debug_xegfx_vm_chunk, &sysctl__debug_xegfx_vm_pool, &sysctl__debug_xegfx_vm_guard, &sysctl__debug_xegfx_vm_dry, &sysctl__debug_xegfx_vm_keep, &sysctl__debug_xegfx_vm_kpages, &sysctl__debug_xegfx_hold_block, &sysctl__debug_xegfx_vm_stretch,
+	&sysctl__debug_xegfx_pages, &sysctl__debug_xegfx_threads, &sysctl__debug_xegfx_vm_chunk, &sysctl__debug_xegfx_vm_pool, &sysctl__debug_xegfx_vm_guard, &sysctl__debug_xegfx_vm_dry, &sysctl__debug_xegfx_vm_keep, &sysctl__debug_xegfx_aging, &sysctl__debug_xegfx_aging_raised, &sysctl__debug_xegfx_aging_spared, &sysctl__debug_xegfx_vm_kpages, &sysctl__debug_xegfx_hold_block, &sysctl__debug_xegfx_vm_stretch,
 	&sysctl__debug_xegfx_pm, &sysctl__debug_xegfx_pm_test, &sysctl__debug_xegfx_pm_info,
 	&sysctl__debug_xegfx_busy, &sysctl__debug_xegfx_freq, &sysctl__debug_xegfx_freq_min, &sysctl__debug_xegfx_freq_max, &sysctl__debug_xegfx_freq_boost,
 };

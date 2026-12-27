@@ -127,7 +127,7 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   system log how often they draw this way (`log show --predicate 'eventMessage CONTAINS "NVMTL: window:"'`), with or without the switch.
 - **A larger desktop (`xeintelfbhidpi=1`) no longer shakes after a sleep** on display 12. Deep Idle puts the display in DC9, which takes the pipe's scaler, and the driver gave back everything but that:
   on the G15 the first sleep with the 3840x2160 desktop came back with a shaking picture, until the resolution was changed. Display 13 already had it. The plane's address, lost the same way, is given back too.
-  The change is tested against a model of the registers, and the same sleep was repeated once on the G15 (3 minutes): the log shows the scaler lost and given back, and the picture was right.
+  The change is tested against a model of the registers, and the same sleep was repeated on the G15 (3 minutes, then a night of 9 hours): the log shows the scaler lost and given back both times, and the picture was right.
 - **What S3 takes from the built-in panel is given back** ([#15](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/15)). S3 cuts the display's power, and the log of that XPS shows what the driver did not write back: the period of the
   backlight's PWM (zero, so no light), the delays of the panel's power sequencer, the set-up of the port's PHY and the cursor's control register. They are now saved on the way down, whatever power state macOS asks for first,
   and written on the way up in i915's order, each one only if it differs. The PHY and the cursor are touched only after a power cut, which the power sequencer's delays show, so Deep Idle gets no new write:

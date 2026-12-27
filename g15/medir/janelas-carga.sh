@@ -6,24 +6,30 @@
 cd "$(dirname "$0")/../.." || exit 1
 ler() {
   local t; t=$(mktemp) || return 1
-  perl -e 'alarm 80; exec @ARGV or die' /usr/bin/log show --start "$1" --end "$2" --style compact --info --predicate 'process == "WindowServer" AND (eventMessage CONTAINS "joined space" OR eventMessage CONTAINS "destroy space" OR eventMessage CONTAINS "callback delayed")' > "$t" 2>/dev/null
+  perl -e 'alarm 80; exec @ARGV or die' /usr/bin/log show --start "$1" --end "$2" --style compact --info --predicate 'process == "WindowServer" AND (eventMessage CONTAINS "joined space" OR eventMessage CONTAINS "create space" OR eventMessage CONTAINS "destroy space" OR eventMessage CONTAINS "callback delayed")' > "$t" 2>/dev/null
   /usr/bin/python3 -I - "$t" <<'PY'
 import datetime as d, re, sys
 L = []
 for l in open(sys.argv[1], errors='replace'):
     m = re.match(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}) \S+\s+WindowServer\[\d+:\w+\] (.*)', l)
     if m: L.append((d.datetime.fromisoformat(m[1]), m[2]))
-L.sort(key=lambda x: x[0]); dur = []
+L.sort(key=lambda x: x[0]); dur = []; visto = set()
+cheia = [a for a, y in L if 'SpaceCreateTile]: create space' in y]   # a tela cheia cria varios espacos que so somem quando ela fecha: isso nao e parada
+def fim(i, pad): return next((a for a, y in L[i + 1:] if re.search(pad, y)), None)
 for i, (t, x) in enumerate(L):
-    m = re.search(r'\[AddWindowToSpace\]: window (\w+) joined space (\w+)', x)
-    if not m: continue
-    e = next((a for a, y in L[i + 1:] if re.search(r'destroy space %s$' % m[2], y)), None)
+    m = re.search(r'\[(AddWindowToSpace|AddWindowToSpaceAndRemoveFromSpaces)\]: window (\w+) joined space (\w+)', x)
+    if not m or m[3] in visto: continue
+    so = m[1] == 'AddWindowToSpace'
+    if so and any(-0.1 < (t - a).total_seconds() < 1.5 for a in cheia): continue
+    visto.add(m[3]); e = fim(i, r'destroy space %s$' % m[3])
+    if not so:   # entrar acaba quando a janela chega ao espaco da tela cheia; sair, quando o espaco da animacao some
+        q = fim(i, r'\[AddWindowToSpace\]: window %s joined space' % m[2]); e = min([z for z in (e, q) if z], default=None)
     s = (e - t).total_seconds() if e else None; dur.append(s)
-    print('animacao %s  %s' % (t.time().isoformat()[:12], 'nao terminou no periodo' if s is None else '%.2f s%s' % (s, '   <-- PAROU' if s > 1 else '')))
+    print('%s %s  %s' % ('janela    ' if so else 'tela cheia', t.time().isoformat()[:12], 'nao terminou no periodo' if s is None else '%.2f s%s' % (s, '   <-- PAROU' if s > 1 else '')))
 par = sorted({(t, float(m[1])) for t, x in L for m in [re.search(r'callback delayed by ([\d.]+)s', x)] if m})
 for t, s in par: print('tela parada %.2f s, ate %s' % (s, t.time().isoformat()[:12]))
 ok = [s for s in dur if s is not None and s <= 1]
-print('RESUMO: %d animacoes de minimizar e restaurar, %d normais, %d pararam; tela parada %d vezes, pior %.2f s' % (len(dur), len(ok), len(dur) - len(ok), len(par), max([s for _, s in par], default=0)))
+print('RESUMO: %d animacoes (minimizar, restaurar, tela cheia), %d normais, %d pararam; tela parada %d vezes, pior %.2f s' % (len(dur), len(ok), len(dur) - len(ok), len(par), max([s for _, s in par], default=0)))
 PY
   /usr/bin/trash "$t" 2>/dev/null
 }

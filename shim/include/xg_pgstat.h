@@ -78,6 +78,9 @@ extern int xg_vm_hold_block;
 /* debug.xegfx_vm_stretch (on by default; -xegfxnovmstretch or 0 = off): i915 takes and gives back an object's pages a run at
  * a time (xg_stretch.h) */
 extern int xg_vm_stretch;
+/* the kernel's own mappings of pages the shim did not allocate (xg_vm_phys_to_kva): now, made, given back, found over new memory, of no run */
+extern unsigned int xg_vm_kept_n;
+extern unsigned long xg_vm_kept_made, xg_vm_kept_back, xg_vm_kept_over, xg_vm_kept_other;
 /* debug.xegfx_vm_dry (off by default; -xegfxvmdry or 1 = on): what a caller does when the pool has no zeroed chunk (xg_vm_pool_wait) */
 extern int xg_vm_dry;
 /* debug.xegfx_vm_kpages (256 by default; -xegfxnovmkpages = 0): freed single pages of kernel memory kept for the next caller */

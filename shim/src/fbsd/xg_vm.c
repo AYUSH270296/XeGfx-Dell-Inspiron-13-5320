@@ -171,9 +171,16 @@ struct xg_vm_pmap {
 	uint64_t	pa;		/* trie key, page aligned */
 	void		*kva;
 	xg_vm_xmem_t	xm;
+	struct xg_vm_kmap *km;		/* its entry in xg_vm_kmaps, NULL when that had no memory */
+	struct xg_vm_pmap *next;	/* taken out, on the way to xg_vm_kept_release */
 };
 PCTRIE_DEFINE(XG_VM_PMAP, xg_vm_pmap, pa, xg_vm_node_alloc, xg_vm_node_free);
 static struct pctrie xg_vm_pmaps;
+/* kept mappings: now, made, given back, found over memory IOKit gave to a new run, made for a page of no run */
+u_int xg_vm_kept_n;
+u_long xg_vm_kept_made, xg_vm_kept_back, xg_vm_kept_over, xg_vm_kept_other;
+static struct xg_vm_pmap *xg_vm_kept_take(vm_paddr_t pa, u_long npages);
+static void xg_vm_kept_release(struct xg_vm_pmap *p);
 static int xg_vm_kmap_insert(struct xg_vm_kmap *k);
 static struct xg_vm_kmap *xg_vm_kmap_find_locked(vm_offset_t va);
 static struct xg_vm_kmap *xg_vm_kmap_take(vm_offset_t kva, int kind);
@@ -435,9 +442,46 @@ xg_vm_run_new(u_long npages, int kind)
 	return (r);
 }
 
+/*
+ * The kept mappings of [pa, pa + npages), out of both tables; the caller holds xg_vm_mtx and releases them after it. They
+ * used to stay for good. A page of a process that the CPU had read once was then still mapped in the kernel after the
+ * process gave it back, and XNU can take such a page for a contiguous block without a look at its mappings; it finds the
+ * mapping when the block is freed ("pmap_recycle_page: page is referenced"). So they go before the page's wiring does.
+ */
+static struct xg_vm_pmap *
+xg_vm_kept_take(vm_paddr_t pa, u_long npages)
+{
+	struct xg_vm_pmap *list = NULL, *p;
+
+	while (xg_vm_kept_n != 0 && (p = XG_VM_PMAP_PCTRIE_LOOKUP_GE(&xg_vm_pmaps, pa)) != NULL && p->pa < pa + ptoa(npages)) {
+		if (p->km != NULL)
+			XG_VM_KMAP_PCTRIE_REMOVE(&xg_vm_kmaps, p->km->kva);
+		XG_VM_PMAP_PCTRIE_REMOVE(&xg_vm_pmaps, p->pa);
+		xg_vm_kept_n--;
+		xg_vm_kept_back++;
+		p->next = list;
+		list = p;
+	}
+	return (list);
+}
+
+static void
+xg_vm_kept_release(struct xg_vm_pmap *p)
+{
+	struct xg_vm_pmap *next;
+
+	for (; p != NULL; p = next) {
+		next = p->next;
+		xg_vm_x_release(p->xm);
+		free(p->km, M_XGVM);
+		free(p, M_XGVM);
+	}
+}
+
 static int
 xg_vm_run_insert(struct xg_vm_run *r)
 {
+	struct xg_vm_pmap *kept = NULL;
 	struct xg_vm_run *prev;
 	int error;
 
@@ -447,7 +491,12 @@ xg_vm_run_insert(struct xg_vm_run *r)
 		error = EBUSY;
 	else
 		error = XG_VM_RUN_PCTRIE_INSERT(&xg_vm_runs, r);
+	/* memory IOKit just gave this run: a mapping kept from the page's earlier life has no user any more */
+	if (error == 0 && r->kva != NULL && (kept = xg_vm_kept_take(r->pa, r->npages)) != NULL)
+		for (struct xg_vm_pmap *p = kept; p != NULL; p = p->next)
+			xg_vm_kept_over++;
 	mtx_unlock(&xg_vm_mtx);
+	xg_vm_kept_release(kept);
 	return (error);
 }
 
@@ -511,13 +560,17 @@ static bool xg_vm_pool_put(struct xg_vm_run *r);
 static void
 xg_vm_run_destroy_now(struct xg_vm_run *r)
 {
+	struct xg_vm_pmap *kept = NULL;
 	struct xg_vm_kmap *k;
 
 	if (r->kind == XG_RUN_PAGES && (k = xg_vm_kmap_take((vm_offset_t)r->kva, XG_KM_PAGES)) != NULL)
 		free(k, M_XGVM);
 	mtx_lock(&xg_vm_mtx);
 	XG_VM_RUN_PCTRIE_REMOVE(&xg_vm_runs, r->pa);
+	if (r->kind == XG_RUN_USER)
+		kept = xg_vm_kept_take(r->pa, r->npages);
 	mtx_unlock(&xg_vm_mtx);
+	xg_vm_kept_release(kept);
 	if (r->kind == XG_RUN_USER) {
 		xg_vm_hold_put(r->hold);
 		free(r, M_XGVM);
@@ -2597,7 +2650,8 @@ xg_vm_phys_to_kva(vm_paddr_t pa)
 	mtx_unlock(&xg_vm_mtx);
 	if (p != NULL)
 		return ((char *)p->kva + (pa & PAGE_MASK));
-	/* first CPU access to a page the shim did not allocate: a one-page IOKit mapping, kept (this may block) */
+	/* first CPU access to a page the shim did not allocate: a one-page IOKit mapping, kept until the page's last wiring
+	 * goes (xg_vm_kept_take); this may block */
 	if (curthread->td_critnest != 0)
 		printf("xegfx: vm: PHYS_TO_DMAP(0x%lx) maps a page inside a critical section\n", (u_long)pa);
 	n = malloc(sizeof(*n), M_XGVM, M_WAITOK | M_ZERO);
@@ -2606,29 +2660,34 @@ xg_vm_phys_to_kva(vm_paddr_t pa)
 		panic("xegfx: vm: cannot map physical page 0x%lx", (u_long)page);
 	n->pa = page;
 	n->kva = kva;
-	mtx_lock(&xg_vm_mtx);
-	p = XG_VM_PMAP_PCTRIE_LOOKUP(&xg_vm_pmaps, page);
-	if (p == NULL && XG_VM_PMAP_PCTRIE_INSERT(&xg_vm_pmaps, n) == 0) {
-		p = n;
-		n = NULL;
-	}
-	mtx_unlock(&xg_vm_mtx);
-	if (n != NULL) {		/* raced with another mapper, or no trie node: use theirs or fail */
-		xg_vm_x_release(n->xm);
-		free(n, M_XGVM);
-		free(k, M_XGVM);
-		if (p == NULL)
-			panic("xegfx: vm: no memory to record the mapping of 0x%lx", (u_long)page);
-		return ((char *)p->kva + (pa & PAGE_MASK));
-	}
 	k->kva = (uint64_t)kva;
 	k->size = PAGE_SIZE;
 	k->kind = XG_KM_PMAP;
 	k->pa = page;
 	k->xm = NULL;		/* owned by the pmap entry */
-	if (xg_vm_kmap_insert(k) != 0)
-		free(k, M_XGVM);	/* the mapping still works; only DMAP_TO_PHYS falls back to IOKit */
-	return ((char *)p->kva + (pa & PAGE_MASK));
+	mtx_lock(&xg_vm_mtx);
+	p = XG_VM_PMAP_PCTRIE_LOOKUP(&xg_vm_pmaps, page);
+	if (p == NULL && XG_VM_PMAP_PCTRIE_INSERT(&xg_vm_pmaps, n) == 0) {
+		if (XG_VM_KMAP_PCTRIE_INSERT(&xg_vm_kmaps, k) == 0) {
+			n->km = k;
+			k = NULL;	/* else the mapping still works; only DMAP_TO_PHYS falls back to IOKit */
+		}
+		xg_vm_kept_n++;
+		xg_vm_kept_made++;
+		xg_vm_kept_other += r == NULL;
+		p = n;
+		n = NULL;
+	}
+	kva = p != NULL ? p->kva : NULL;
+	mtx_unlock(&xg_vm_mtx);
+	free(k, M_XGVM);
+	if (n != NULL) {		/* raced with another mapper, or no trie node: use theirs or fail */
+		xg_vm_x_release(n->xm);
+		free(n, M_XGVM);
+		if (p == NULL)
+			panic("xegfx: vm: no memory to record the mapping of 0x%lx", (u_long)page);
+	}
+	return ((char *)kva + (pa & PAGE_MASK));
 }
 
 vm_paddr_t

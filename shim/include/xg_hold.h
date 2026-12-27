@@ -42,6 +42,7 @@ static void
 xg_vm_user_unwire(vm_page_t m)
 {
 	struct xg_vm_run *r = m->plinks.uma.slab;
+	struct xg_vm_pmap *kept = NULL;
 	bool last = false;
 	u_int old;
 
@@ -51,9 +52,11 @@ xg_vm_user_unwire(vm_page_t m)
 		panic("xegfx: vm: unwire of unwired user page %p", m);
 	if (VPRC_WIRE_COUNT(old) == 1 && atomic_fetchadd_long(&r->nlive, -1) == 1) {
 		XG_VM_RUN_PCTRIE_REMOVE(&xg_vm_runs, r->pa);
+		kept = xg_vm_kept_take(r->pa, r->npages);
 		last = true;
 	}
 	mtx_unlock(&xg_vm_mtx);
+	xg_vm_kept_release(kept);	/* the kernel's own mappings of these pages, before the wiring goes */
 	if (last)
 		xg_vm_slab_put(r->slab);
 }

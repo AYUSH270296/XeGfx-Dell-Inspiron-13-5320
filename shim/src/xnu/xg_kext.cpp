@@ -1407,8 +1407,9 @@ xegfx_pages_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *req)
 	unsigned long clean, dirty;
 
 	xg_vm_pool_info(&mb, &clean, &dirty);
-	int n = snprintf(b, size, "chunk %d pool_mb %d clean_pages %lu dirty_pages %lu stretch %d dry %d kpages %d keep_mb %d", xg_vm_chunk, mb,
-	    clean, dirty, xg_vm_stretch, xg_vm_dry, xg_vm_kpages, xg_vm_keep);
+	int n = snprintf(b, size, "chunk %d pool_mb %d clean_pages %lu dirty_pages %lu stretch %d dry %d kpages %d keep_mb %d kept_maps %u made %lu back %lu over %lu other %lu", xg_vm_chunk, mb,
+	    clean, dirty, xg_vm_stretch, xg_vm_dry, xg_vm_kpages, xg_vm_keep, xg_vm_kept_n, xg_vm_kept_made, xg_vm_kept_back, xg_vm_kept_over,
+	    xg_vm_kept_other);
 
 	for (int i = 0; i < XG_PG_N && n < size; i++)
 		n += snprintf(b + n, size - n, " | %s calls %llu us %llu pages %llu slow %llu max %llu of %llu", name[i],

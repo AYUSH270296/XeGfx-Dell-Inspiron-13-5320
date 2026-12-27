@@ -55,6 +55,9 @@ static int ins(struct xg_vm_run *r) {
 #define XG_VM_RUN_PCTRIE_REMOVE(t, pa) (tab[atop(pa)] = NULL)
 static void xg_vm_page_init(vm_page_t m, uint64_t pa, int ma) { (void)ma; m->phys_addr = pa; }
 static void xg_vm_hold_put(struct xg_vm_hold *h) { if (atomic_fetchadd_int(&h->refs, -1) == 1) { __atomic_fetch_sub(&holds, 1, __ATOMIC_RELAXED); free(h, 0); } }
+struct xg_vm_pmap;
+static struct xg_vm_pmap *xg_vm_kept_take(uint64_t pa, u_long n) { (void)pa; (void)n; return NULL; }      // provado em tools/tests/test_xg_kept.sh
+static void xg_vm_kept_release(struct xg_vm_pmap *p) { (void)p; }
 #include "../shim/include/xg_hold.h"
 
 static u_int presas[NP];                               // quantas vezes o teste segura cada pagina

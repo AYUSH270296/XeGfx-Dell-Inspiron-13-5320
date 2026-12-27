@@ -72,6 +72,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   took 2,050 ms (5.7 ms at the priority above); the desktop, at the highest one, stayed at 120 frames a second. With the switch only a program that the GPU does not serve moves up.
   In a simulated GPU running the driver's own code the wait goes from 2,060 ms to 10 ms, and one that really gets nothing still moves up.
   Measured on the G15 under the five programs, three pairs in turn: the longest wait of an ordinary one goes from 2,066–2,090 ms to 19–67 ms, and in the same 10 s it draws 192–200 pictures instead of 6–75.
+- **A switch, off, for the desktop's own work that asks for no GPU priority** (`134217728` in the second number of `xe-live`). WindowServer asks for the top priority on some of its queues only; what it submits on any other
+  waits its turn among the apps. With the switch those go one priority above the apps, and WindowServer says in the system log how much it submitted at each. On the bench, next to five text-recognition programs, such work goes
+  from 2,054 to 5.5 ms a picture. Not yet run in WindowServer.
 - **A switch, off, that keeps the memory of dropped pictures for the next ones** (boot-arg `-xegfxvmkeep`, 1/32 of the memory, or `sudo sysctl debug.xegfx_vm_keep=<MB>`). Under the same five programs everything dropped
   went back to macOS and was asked for again, up to 0.45 s in one submission. With the switch it stays, zeroed before each use, and what nobody needed for about 10 s goes back.
   First measure on the G15, three pairs without the switch above: no clear gain. Leave it off for now.

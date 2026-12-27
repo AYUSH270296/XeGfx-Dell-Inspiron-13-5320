@@ -8430,7 +8430,7 @@ static void nvmtl_late_present(void) {
 // 2097152, 4194304 and 8388608, everywhere, re-read like the first number, off by default: descriptor sets taken two at a time, not 32 (nvmtl_vk.c); the clock
 // that says when to read this file again is read once per command buffer, not at every bind and draw; a finished command buffer is freed without
 // the lock that a submit holds. 16777216, likewise: a shader's own samplers are bound once, not at every draw
-// (nvmtl_bind_embedded).
+// (nvmtl_bind_embedded). 134217728, for WindowServer, off by default: a queue of its that asked for no GPU priority works one band above the apps (nvmtlBand).
 // 512 constant tables read as one block; read when the process starts, so it needs a restart to change (WindowServer survives a logout).
 // 2097152 surface textures kept 1.5 s for the next wrap (NVMTLDevice.m), 268435456 half constants read together, 536870912 shared blocks, 1073741824 list of the memory in use.
 #define NVMTL_XE_LIVE_DEFAULT (512u | 8192u | 16384u | 2097152u | 33554432u | 67108864u | 268435456u | 536870912u | 1073741824u)
@@ -8700,7 +8700,18 @@ static int nvmtl_free_quiet(void) {
     const unsigned live = nvmtl_xe_live_raw();
     nvmtl_vk_preemption_points(!(live & 524288));   // bit 524288 in xe-live: off, for an A/B
     nvmtl_vk_large_batches((nvmtl_xe_live2_raw() & 33554432u) != 0);   // the second number of xe-live, 33554432: on
-    return !p || (live & 262144) ? 2 : band[p - 1];
+    int b = !p || (live & 262144) ? 2 : band[p - 1];
+    // <wtl> WindowServer asks for the top band on some queues only. What it submits on the others alone in a frame waits its turn among the
+    // apps, and the desktop with it. 134217728 in the second number of xe-live: those go one band above the apps. NVMTL_NORMAL_BAND=1: this process
+    static int ws = -1, env; if (ws < 0) { const char *e = getenv("NVMTL_NORMAL_BAND"); env = e && e[0] == '1'; ws = getprogname() && !strcmp(getprogname(), "WindowServer"); }
+    if (!ws && !env) return b;
+    static _Atomic unsigned long long n[4], quiet, all; static _Atomic unsigned said;
+    atomic_fetch_add(&n[b], 1); if (!p) atomic_fetch_add(&quiet, 1);
+    const unsigned long long k = atomic_fetch_add(&all, 1) + 1;
+    if (!atomic_exchange(&_bandSaid, YES) && atomic_fetch_add(&said, 1) < 32) nvlog_raw("queue priorities: \"%s\" asked for %d: band %d", self.label.UTF8String ?: "", (int)p - 1, b);
+    if (k % 4096 == 0) nvlog_raw("queue priorities: %llu submits in band 0, %llu in 1, %llu in 2, %llu in 3; %llu from queues that asked for none%s", atomic_load(&n[0]), atomic_load(&n[1]),
+        atomic_load(&n[2]), atomic_load(&n[3]), atomic_load(&quiet), (nvmtl_xe_live2_raw() & 134217728u) || env ? " (band 2 goes to 1)" : "");
+    return b == 2 && !(live & 262144) && (env || (nvmtl_xe_live2_raw() & 134217728u)) ? 1 : b;
 }
 - (void)setSubmissionQueue:(id)q { static int said; if (!said++) nvlog("setSubmissionQueue: %s ignored - this backend has no submission queue (said once)", q ? "a queue" : "nil"); }
 - (BOOL)setGPUPriority:(NSUInteger)priority {

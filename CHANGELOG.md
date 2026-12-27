@@ -70,10 +70,11 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **A switch, off, against an ordinary program waiting 2 s behind heavy ones** (boot-arg `-xegfxaging`, or `sudo sysctl debug.xegfx_aging=1`). The GPU's priorities are strict, so the driver moves up what has waited too long.
   It went by the age of the request, and a program with seconds of its own work queued always has old requests. On the G15, five text-recognition programs went over every ordinary app that way, and each new picture of those
   took 2,050 ms (5.7 ms at the priority above); the desktop, at the highest one, stayed at 120 frames a second. With the switch only a program that the GPU does not serve moves up.
-  In a simulated GPU running the driver's own code the wait goes from 2,060 ms to 10 ms, and one that really gets nothing still moves up. Not yet run on a Mac.
+  In a simulated GPU running the driver's own code the wait goes from 2,060 ms to 10 ms, and one that really gets nothing still moves up.
+  Measured on the G15 under the five programs, three pairs in turn: the longest wait of an ordinary one goes from 2,066–2,090 ms to 19–67 ms, and in the same 10 s it draws 192–200 pictures instead of 6–75.
 - **A switch, off, that keeps the memory of dropped pictures for the next ones** (boot-arg `-xegfxvmkeep`, 1/32 of the memory, or `sudo sysctl debug.xegfx_vm_keep=<MB>`). Under the same five programs everything dropped
   went back to macOS and was asked for again, up to 0.45 s in one submission. With the switch it stays, zeroed before each use, and what nobody needed for about 10 s goes back.
-  First measure on the G15, three pairs: no clear gain, because the wait above hid it. Leave it off for now.
+  First measure on the G15, three pairs without the switch above: no clear gain. Leave it off for now.
 - **The GPU use no longer stops at 0 % after 16 minutes of work.** A sum overflowed at 960.8 s of busy time and `debug.xegfx_busy` stayed there until the next start, so the menu bar of XeGfx Setup showed an idle GPU.
   Seen on the G15, where the counter now goes on past that point; the new sum is also checked for a year of busy time.
 - **A switch, off, for the list of a new picture's pages** (boot-arg `-xegfxvmkpages`, or `sudo sysctl debug.xegfx_vm_kpages=256`). The driver writes that list in pieces of 4 KB, 64 of them for a picture of 3840x2160, and trims it

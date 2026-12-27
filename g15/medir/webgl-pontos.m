@@ -1,4 +1,4 @@
-// webgl-pontos <n>: WebGL2 num WKWebView proprio (processo de GPU so deste programa): n varyings vec4 + gl_PointCoord. Diz a cor lida ou se o contexto se perdeu. 16 ou mais derrubavam o processo de GPU do WebKit.
+// webgl-pontos <n>: WebGL2 num WKWebView proprio (processo de GPU so deste programa): n varyings vec4 + gl_PointCoord. Diz a cor lida ou se o contexto se perdeu. Antes da correcao, 16 derrubava o processo de GPU do WebKit e 20 dava cor errada.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 @interface D : NSObject <WKNavigationDelegate, WKScriptMessageHandler> @end

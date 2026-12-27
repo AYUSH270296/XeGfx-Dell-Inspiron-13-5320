@@ -8,6 +8,7 @@ grep -q '^xg_vm_defaults' "$T/real.c"
 cat > "$T/t.c" <<'C'
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include "xg_pgstat.h"
@@ -51,6 +52,13 @@ int main(void) {
 	is("sem blocos, -1", xg_vm_pool_hand(-1), 0); is("sem blocos, nada", cap, -1);
 	boot("-xegfxfixedpool"); xg_vm_defaults(); xg_vm_pool_desktop(3840, 2160); is("fixa", cap, 64);
 	boot("-xegfxvmguard"); xg_vm_defaults(); xg_vm_pool_desktop(3840, 2160); is("pela memoria", cap, 256);
+	boot("-xegfxnochunk"); xg_vm_defaults(); is("-xegfxnochunk, bloco", xg_vm_chunk, 0); is("-xegfxnochunk, folhas", kpages, 0);
+	mem = 64 * G; boot(""); xg_vm_defaults(); is("64 GB, bloco", xg_vm_chunk, 0); is("64 GB, em blocos", xg_vm_stretch, 0); is("64 GB, folhas", kpages, 0);
+	xg_vm_pool_desktop(3840, 2160); is("64 GB, sem reserva", cap, -1);
+	boot("-xegfxchunk"); xg_vm_defaults(); is("64 GB com -xegfxchunk, bloco", xg_vm_chunk, 16); is("64 GB com -xegfxchunk, reserva", cap, 64); is("64 GB com -xegfxchunk, folhas", kpages, 256); is("64 GB com -xegfxchunk, em blocos", xg_vm_stretch, 1);
+	boot("-xegfxchunk -xegfxnochunk"); xg_vm_defaults(); is("os dois: vale o nochunk", xg_vm_chunk, 0);
+	mem = 48 * G; boot(""); xg_vm_defaults(); is("48 GB, bloco", xg_vm_chunk, 16); is("48 GB, reserva", cap, 64); mem = 48 * G + 1; boot(""); xg_vm_defaults(); is("pouco mais de 48 GB, bloco", xg_vm_chunk, 0);
+	mem = 16 * G;
 	int lost = 0; for (int i = 0; i < 20000; i++) { pthread_t a, b; boot(""); pthread_create(&a, 0, d, 0); pthread_create(&b, 0, k, 0); pthread_join(a, 0); pthread_join(b, 0); lost += cap != 128; }
 	is("os dois juntos, 20000 vezes", lost, 0);
 	lost = 0; for (int i = 0; i < 10000; i++) { pthread_t a, b, c; boot(""); pthread_create(&a, 0, d, 0); pthread_create(&b, 0, k, 0); pthread_create(&c, 0, m, 0); pthread_join(a, 0); pthread_join(b, 0); pthread_join(c, 0); lost += cap != 200; }

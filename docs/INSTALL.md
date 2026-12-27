@@ -130,7 +130,8 @@ Do not run `spindump` or `stackshot` with the driver loaded: they panicked anoth
 | `xegfxagdc_scaled=0` | macOS copies the whole screen once more per frame in every resolution but the panel's own, as up to 0.3.0; try it if the picture is wrong only there |
 | `-xegfxnoaging` | the GPU's queue as up to 0.3.0: behind heavy programs an ordinary one can wait 2 s (`debug.xegfx_aging`) |
 | `-xegfxnovmstretch`, `-xegfxnovmkpages` | memory of new pictures taken page by page, and nothing kept for their lists, as up to 0.3.0 (`debug.xegfx_vm_stretch`, `debug.xegfx_vm_kpages`) |
-| `-xegfxnochunk` | GPU object pages one at a time, without the zeroed reserve (0.1.3); `debug.xegfx_vm_chunk`, `debug.xegfx_vm_pool` |
+| `-xegfxnochunk` | GPU object pages one at a time, without the zeroed reserve (0.1.3); `debug.xegfx_vm_chunk`, `debug.xegfx_vm_pool`. The default with more than 48 GB of memory |
+| `-xegfxchunk` | the blocks of 16 pages also with more than 48 GB of memory, where they are off because of the panics of issue 32. Only for a test |
 | `xegfxvideo=0` | no Intel video decoders or encoders |
 | `-xegfxnovp9` | VP9 is not reported as a hardware decoder |
 | `-xegfxairplay` | AirPlay mirroring can use the Intel H.264 encoder, from the second mirroring after a start. Not yet tried with a TV |

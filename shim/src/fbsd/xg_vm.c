@@ -1315,21 +1315,39 @@ xg_vm_pool_hand(int mb)
 }
 
 /* A/B in 0.1.3: chunk 16 + pool 64 MB cut the shmem page cost 10x during window animations */
+/* The chunks stay off with more than 48 GB of memory, until the cause is known: a laptop with 64 GB panicked in unrelated
+ * parts of macOS, mostly with kernel data found zeroed, and was stable with -xegfxnochunk and with maxmem=49152 (issue 32).
+ * -xegfxchunk turns them on there. */
+#define	XG_VM_CHUNK_TOP	(48ull << 30)
+static bool
+xg_vm_chunk_off(void)
+{
+	if (xg_vm_x_boot_flag("-xegfxnochunk")) {
+		printf("xegfx: vm: -xegfxnochunk: one IOKit allocation per object page, no pool\n");
+		return (true);
+	}
+	if (xg_vm_x_memsize() <= XG_VM_CHUNK_TOP || xg_vm_x_boot_flag("-xegfxchunk"))
+		return (false);
+	printf("xegfx: vm: more than 48 GB of memory: one IOKit allocation per object page, no pool (-xegfxchunk: as with less)\n");
+	return (true);
+}
+
 void
 xg_vm_defaults(void)
 {
+	const bool off = xg_vm_chunk_off();
 	int mb = 64;
 
 	if (xg_vm_x_boot_flag("-xegfxnoholdblock")) {
 		atomic_store_rel_int(&xg_vm_hold_block, 0);
 		printf("xegfx: vm: -xegfxnoholdblock: user pages held one by one\n");
 	}
-	/* on by default since 0.3.1 (it needed -xegfxvmstretch in our test builds, which now changes nothing); not with -xegfxnochunk, which is the plainest way */
+	/* on by default since 0.3.1 (it needed -xegfxvmstretch in our test builds, which now changes nothing); not without the chunks, which is the plainest way */
 	if (xg_vm_x_boot_flag("-xegfxnovmstretch")) {
 		atomic_store_rel_int(&xg_vm_stretch, 0);
 		printf("xegfx: vm: -xegfxnovmstretch: the pages of an object one by one\n");
 	} else
-		atomic_store_rel_int(&xg_vm_stretch, !xg_vm_x_boot_flag("-xegfxnochunk"));
+		atomic_store_rel_int(&xg_vm_stretch, !off);
 	if (xg_vm_x_boot_flag("-xegfxvmdry")) {
 		atomic_store_rel_int(&xg_vm_dry, 1);
 		printf("xegfx: vm: -xegfxvmdry: an empty pool is waited for, briefly\n");
@@ -1338,15 +1356,13 @@ xg_vm_defaults(void)
 		(void)xg_vm_kpages_set(0);
 		printf("xegfx: vm: -xegfxnovmkpages: freed kernel pages not kept\n");
 	} else
-		(void)xg_vm_kpages_set(256);
+		(void)xg_vm_kpages_set(off ? 0 : 256);
 	if (xg_vm_x_boot_flag("-xegfxvmkeep")) {
 		(void)xg_vm_keep_set(xg_vm_keep_auto_mb(xg_vm_x_memsize()));
 		printf("xegfx: vm: -xegfxvmkeep: up to %d MB of freed pages kept for the next picture\n", xg_vm_keep);
 	}
-	if (xg_vm_x_boot_flag("-xegfxnochunk")) {
-		printf("xegfx: vm: -xegfxnochunk: one IOKit allocation per object page, no pool\n");
+	if (off)
 		return;
-	}
 	atomic_store_rel_int(&xg_vm_chunk, 16);
 	if (xg_vm_x_boot_flag("-xegfxnovmguard")) {
 		printf("xegfx: vm: -xegfxnovmguard: contiguous search in the frame allowed\n");

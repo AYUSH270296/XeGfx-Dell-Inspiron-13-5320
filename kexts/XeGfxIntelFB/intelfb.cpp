@@ -2294,7 +2294,7 @@ public:
         // "xgScanoutFlipX": the same for a range in X tiles (pitch a multiple of 512); "xgScanoutTiles" answers that it exists.
         // A framebuffer kext without them refuses both, and XeGfxAccel puts the frame back in rows and copies it.
         if (fn && fn->isEqualTo("xgScanoutFlipX")) return scanoutFlip((uint64_t)(uintptr_t)a, (uint32_t)(uintptr_t)b, c == nullptr, true);
-        if (fn && fn->isEqualTo("xgScanoutTiles")) return fR && !oddTile(rd(XIFB_P1_CTL)) ? kIOReturnSuccess : kIOReturnUnsupported;
+        if (fn && fn->isEqualTo("xgScanoutTiles")) return fR && tilesCapable() && !oddTile(rd(XIFB_P1_CTL)) ? kIOReturnSuccess : kIOReturnUnsupported;
         if (fn && fn->isEqualTo("xgScanoutFlip")) return scanoutFlip((uint64_t)(uintptr_t)a, (uint32_t)(uintptr_t)b, c == nullptr);
         // "xgPipeColour" (const xefb_colour *): linearization, matrix and gamma of pipe A, all three replaced
         if (fn && a && fn->isEqualTo("xgPipeColour")) return colourSet((const xefb_colour *)a);
@@ -2400,7 +2400,11 @@ public:
     bool oddTile(uint32_t ctl) const { return (ctl & XIFB_CTL_TILE) && !(fXTile && (ctl & XIFB_CTL_TILE) == XIFB_CTL_TILEX); }
     // a PLANE_CTL kept from before the picture went off, with the tiling the plane has now: a flip may have gone home meanwhile
     uint32_t tileNow(uint32_t kept) const { return (kept & ~XIFB_CTL_TILE) | (fXTile ? XIFB_CTL_TILEX : 0u); }
+    // From display 13 on, a plane that is not linear reads the picture through page tables of its own (i915's DPT,
+    // intel_fb_modifier_uses_dpt), which nothing here builds: pixels would be taken for addresses. X tiles stay on display 12.
+    bool tilesCapable() const { return isDisplay12() && !isMtl(); }
     IOReturn scanoutArm(uint64_t off, uint32_t pitch, bool x = false) {
+        if (pitch && x && !tilesCapable()) return kIOReturnUnsupported;
         if (pitch && (fFlipHold || fWsAsleep || fBlank || fPwrState < 2)) return kIOReturnNotReady;
         if (pitch && fFlipped && !scanoutLive()) return kIOReturnBusy;
         if (pitch && (!fFlipped)) { fGopSurf = rd(XIFB_P1_SURF); fGopStride = rd(XIFB_P1_STRIDE); }

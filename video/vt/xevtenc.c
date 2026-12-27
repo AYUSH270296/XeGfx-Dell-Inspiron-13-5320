@@ -402,13 +402,16 @@ static OSStatus create_instance(FourCharCode codec, CFAllocatorRef al, EncRef *o
 // Metal device of its own (a command-line tool). The session being created already has Apple's encoder and the next one would
 // get ours: ffmpeg takes the parameter sets from one session and the frames from another, and the file would not decode. Such a
 // process keeps Apple's encoders. XEVT_LATE=1 registers anyway. (The same check as NullMoth's libnvencvt.)
-static bool inside_session_create(void)
+// The first frame does the same when its size is not a multiple of 16 (1080 lines): Apple's software encoder resizes it with Metal.
+// AirPlay is let in: each of its sessions sends its own parameter sets, and there the software encoder takes about 0.4 s a frame.
+static bool inside_session(void)
 {
+    if (!strcmp(getprogname(), "AirPlayXPCHelper")) return false;
     void *bt[64];
     const int n = backtrace(bt, 64);
     for (int i = 0; i < n; i++) {
         Dl_info di;
-        if (dladdr(bt[i], &di) && di.dli_sname && strstr(di.dli_sname, "VTCompressionSessionCreate")) return true;
+        if (dladdr(bt[i], &di) && di.dli_sname && (strstr(di.dli_sname, "VTCompressionSession") || strstr(di.dli_sname, "VTVideoEncoder"))) return true;
     }
     return false;
 }
@@ -418,7 +421,7 @@ void xevtenc_register(int rating, uint64_t gpu)
 {
     gLog = getenv("XEVT_LOG") != NULL;
     if (getenv("XEVT_NO_ENC")) return;
-    if (!getenv("XEVT_LATE") && inside_session_create()) { LOG("loaded inside VTCompressionSessionCreate (%s): no encoders here", getprogname()); return; }
+    if (!getenv("XEVT_LATE") && inside_session()) { LOG("loaded inside a compression session (%s): no encoders here", getprogname()); return; }
     xeenc_log = enc_err;
     typedef OSStatus (*RegFn)(FourCharCode, CFDictionaryRef, void *);
     RegFn reg = (RegFn)dlsym(RTLD_DEFAULT, "VTRegisterVideoEncoderWithInfo");

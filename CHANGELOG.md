@@ -167,6 +167,13 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   always the 4K one. Confirmed on the G15. `xeintelfbhidpi=3` keeps the old list.
 - **The start guard also works with `xegfxboot=1` alone** ([issue 34](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/34)). An EFI made by hand from the README had no `-xegfxteste`, and the service that
   confirms a good start did nothing without it. The kext counted every start and nobody confirmed them, so after a few restarts the driver stayed off, with nothing wrong. XeGfx Setup adds both arguments.
+- **A 1080p H.264 file could lose pictures when a command-line tool wrote it with Apple's software encoder allowed.** Apple's encoder resizes 1080 lines with Metal, which loaded our plugin in the middle of the first session;
+  the next session was ours, and a tool that takes the headers from one and the pictures from the other (`ffmpeg -allow_sw 1`) mixed the two. With a program that does the same, 9 of 10 pictures decoded; now 10 of 10. Such a program keeps Apple's encoder.
+  With NullMoth's plugin for an NVIDIA GPU beside ours the mix can still happen, with its encoder.
+- **`ffmpeg` can use the Intel encoder:** `DYLD_INSERT_LIBRARIES=/Library/GPUBundles/nvmtl-xe/libnmxvt.dylib ffmpeg ...`. Without it a program that never touches Metal gets error -12908
+  ([#35](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/35)). Checked with a small program that asks for a hardware encoder: 0 of 4 sessions before, 4 of 4 with it. Not yet run with `ffmpeg` itself; a signed app with the hardened runtime ignores the variable.
+- **`-xegfxairplay`, off by default, not yet run on a Mac:** makes VideoToolbox look at the GPU for each H.264 session, so that AirPlay mirroring finds the Intel encoder ([#35](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/35)).
+  It takes effect from the second mirroring after a start; the first one still goes through Apple's software encoder. In a test program: about 5 ms a picture instead of 0.4 s.
 
 ## rodgod-rr 0.3.0 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)
 

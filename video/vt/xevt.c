@@ -17,6 +17,7 @@
 #include <VideoToolbox/VideoToolbox.h>
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -587,6 +588,8 @@ static uint64_t gpu_registry_id(void)
 // Registers the decoders with VideoToolbox, rated `rating` (Apple's software decoders are rated lower).
 __attribute__((visibility("default"))) int32_t NMXVT_Register(int rating)
 {
+    static atomic_flag done = ATOMIC_FLAG_INIT;
+    if (atomic_flag_test_and_set(&done)) return 0;   // inserted (below), and then the Metal plugin came
     gLog = getenv("XEVT_LOG") != NULL;
     xeh264dec_log = xevt_err; xevp9dec_log = xevt_err; xehevcdec_log = xevt_err; xeav1dec_log = xevt_err;
     typedef OSStatus (*RegFn)(FourCharCode, CFDictionaryRef, void *);
@@ -630,4 +633,12 @@ __attribute__((visibility("default"))) int32_t NMXVT_Register(int rating)
     extern void xevtenc_register(int rating, uint64_t gpu);
     xevtenc_register(rating, gpu);
     return first;
+}
+
+// A command-line tool that never uses Metal (ffmpeg) does not load the plugin, so VideoToolbox knows nothing of these encoders there:
+// DYLD_INSERT_LIBRARIES=/Library/GPUBundles/nvmtl-xe/libnmxvt.dylib ffmpeg ... registers them before the first session.
+__attribute__((constructor)) static void inserted(void)
+{
+    const char *l = getenv("DYLD_INSERT_LIBRARIES");
+    if (l && strstr(l, "libnmxvt")) NMXVT_Register(1200);
 }

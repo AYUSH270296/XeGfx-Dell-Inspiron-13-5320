@@ -130,4 +130,5 @@ Do not run `spindump` or `stackshot` with the driver loaded: they panicked anoth
 | `-xegfxnochunk` | GPU object pages one at a time, without the zeroed reserve (0.1.3); `debug.xegfx_vm_chunk`, `debug.xegfx_vm_pool` |
 | `xegfxvideo=0` | no Intel video decoders or encoders |
 | `-xegfxnovp9` | VP9 is not reported as a hardware decoder |
+| `-xegfxairplay` | AirPlay mirroring can use the Intel H.264 encoder, from the second mirroring after a start. Not yet tried with a TV |
 | `-xegfxwebkitoff` | XeGfxWebKit stays off (only when it is loaded) |

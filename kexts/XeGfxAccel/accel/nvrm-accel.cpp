@@ -1177,6 +1177,11 @@ public:
             // IOGVAXDecode, from the start of every process. Ours (libnmxvt, Vulkan Video) is rated above it and decodes.
             // -xegfxnovp9 leaves it out.
             { int off = 0; if (!PE_parse_boot_argn("-xegfxnovp9", &off, sizeof off)) setProperty("IOGVAXDecode", "2"); }
+            // -xegfxairplay: AirPlay mirroring encodes H.264 without ever listing the Metal devices, so our encoder is not there.
+            // While IOGVACodec is somewhere in the registry, VideoToolbox lists them for each H.264 session, and that loads the
+            // plugin. It is on the PCI device, not here: VideoToolbox looks for it from the Metal device down, and finding it
+            // there would mean a VA driver bundle, which we do not have.
+            { int on = 0; if (PE_parse_boot_argn("-xegfxairplay", &on, sizeof on) && getProvider()) getProvider()->setProperty("IOGVACodec", "XeGfx"); }
             ALOG("Intel accelerator over XeGfx: watching for NMIntelFB (head 4); register with sysctl debug.xeaccelfb=1");
             if (OSDictionary *im = serviceMatching("NMIntelFB")) {
                 fIntelNote = addMatchingNotification(gIOFirstPublishNotification, im, &NVAccel::fbPublished, this, nullptr, 0);

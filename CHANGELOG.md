@@ -2,6 +2,13 @@
 
 Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the test laptop (Legion 5 15IAX10, Arrow Lake iGPU `8086:7D67`); "built" means it compiled and has not been run. Prereleases with a binary: v0.0.27, v0.0.35, v0.0.36, v0.0.38, v0.0.45, v0.0.46 and v0.0.47.
 
+## rodgod-rr, next version (not released yet)
+
+- **Display 13: the black screen after a real S3 sleep, where the firmware runs the panel from the CMTG** ([#39](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/39)). The firmware of an XPS 13 9320 (`a7a0`) has transcoder A
+  follow a separate timing generator, the CMTG. S3 stops it, and the driver wrote the "follow it" bit back: the link trained, but no frame was ever sent. The readings of issue 39 show the generator on before the sleep and off after it.
+  When the panel comes back and the generator is off, the transcoder now runs on its own timing. Nothing changes while the generator runs, or on a laptop whose firmware does not use it.
+  **Not tried on that laptop yet**: tested only against a model of the registers (`tools/tests/test_xifb_lost.sh`). The hang seen there after an S3 sleep is a separate problem, still without a known cause.
+
 ## rodgod-rr 0.3.1 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)
 
 - **An app no longer waits for the GPU at each update of its window, by default** (it needed 32768 and 262144 in the second number of `xe-live`). WindowServer waits instead, only for the windows it is about to read and only

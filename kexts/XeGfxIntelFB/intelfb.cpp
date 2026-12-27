@@ -1092,6 +1092,10 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         if (const uint32_t pi = gRestore & 8 ? xifbPipe12Restore(lost, s.p12) : 0) XIFBLOG("panel: bus credits and line time lost in the sleep (%x), given back: %08x %08x", pi, rd(kXifbPipe12[0]), rd(kXifbPipe12[1]));
         // for a report: after a power cut only, or when asked for (16). An ordinary sleep changes three of them, with no harm known
         if (cut || gRestore & 16) for (unsigned i = 0; i < 14; i++) if (const uint32_t v = rd(kPnlOther[i]); v != s.other[i] && fOtherLogs < 28) { fOtherLogs++; XIFBLOG("panel: %05x is %08x after the sleep, was %08x: left as it is", kPnlOther[i], v, s.other[i]); }
+        if (isDisplay13()) {                                         // not a setting given back: without it no frame starts, so not in gRestore
+            Dc13Io io = { this };
+            if (const uint32_t c2 = xifbCmtgLeave(io)) XIFBLOG("panel: the timing generator the firmware used (CMTG) is off: the transcoder runs on its own timing, %08x -> %08x", c2, rd(kXifbFuncCtl2));
+        }
         // port clock on (same PLL), transcoder clock, transcoder function set up but not enabled
         wr(0x164280, rd(0x164280) & ~(1u << 10)); wr(0x46140, s.clk); wr(0x60400, s.func & ~(1u << 31));
         // sink: D0, then the link settings the firmware chose

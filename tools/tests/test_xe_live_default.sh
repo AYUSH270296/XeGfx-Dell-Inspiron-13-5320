@@ -20,7 +20,7 @@ int main(void) { const unsigned b = nvmtl_xe_live2_raw(); printf("%u %u %u\n", n
 C
 clang -O1 -Wall -Wno-unused-function -I"$T" "$T/t.c" -o "$T/t"
 n=0; ve() { r=$("$T/t"); [ "$r" = "$2" ] && { echo "ok $1"; } || { echo "FAIL $1: $r, not $2"; n=1; }; }
-ve "no file: the defaults" "1981833728 294913 294913"
+ve "no file: the defaults" "1981833728 65306625 65306625"
 echo 0 > "$T/d/xe-live"; ve "a 0 turns all of them off" "0 0 0"
 echo 1981833728 > "$T/d/xe-live"; ve "one number: the second is 0" "1981833728 0 0"
 echo "512 32769" > "$T/d/xe-live"; ve "two numbers, as written" "512 32769 32769"

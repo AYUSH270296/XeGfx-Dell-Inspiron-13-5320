@@ -281,7 +281,7 @@ static void nvmtl_clear_embedded_slot(NVMTLCommandBuffer *cb, uint32_t set, uint
         nvmtl_vk_bind_storage_view(&cb->_c, set, slot, NULL);
     }
 }
-// <wtl/> bit 16777216 of xe-live's second number, NVMTL_BIND_QUICK=0/1 for a bench; off by default
+// <wtl/> bit 16777216 of xe-live's second number, NVMTL_BIND_QUICK=0/1 for a bench; on by default
 static BOOL nvmtl_bind_quick_on(void)
 {
     extern unsigned nvmtl_xe_live2_raw(void);

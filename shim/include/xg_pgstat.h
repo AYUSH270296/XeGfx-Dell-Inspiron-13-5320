@@ -75,12 +75,12 @@ extern int xg_vm_chunk;
 extern int xg_vm_guard;
 /* debug.xegfx_hold_block (on by default; -xegfxnoholdblock or 0 = off): user pages held in batches (xg_hold.h) */
 extern int xg_vm_hold_block;
-/* debug.xegfx_vm_stretch (off by default; -xegfxvmstretch or 1 = on): i915 takes and gives back an object's pages a run at
+/* debug.xegfx_vm_stretch (on by default; -xegfxnovmstretch or 0 = off): i915 takes and gives back an object's pages a run at
  * a time (xg_stretch.h) */
 extern int xg_vm_stretch;
 /* debug.xegfx_vm_dry (off by default; -xegfxvmdry or 1 = on): what a caller does when the pool has no zeroed chunk (xg_vm_pool_wait) */
 extern int xg_vm_dry;
-/* debug.xegfx_vm_kpages (off by default; -xegfxvmkpages = 256): freed single pages of kernel memory kept for the next caller */
+/* debug.xegfx_vm_kpages (256 by default; -xegfxnovmkpages = 0): freed single pages of kernel memory kept for the next caller */
 extern int xg_vm_kpages;
 int xg_vm_kpages_set(int n);
 /* debug.xegfx_vm_keep (MB, off by default; -xegfxvmkeep = xg_vm_keep_auto_mb): freed chunks kept above the pool's size for
@@ -136,7 +136,7 @@ int xg_vm_pool_hand(int mb);
 void xg_vm_pool_desktop(unsigned int w, unsigned int h);
 void xg_vm_pool_info(int *mb, unsigned long *clean, unsigned long *dirty);
 /* boot defaults: chunk 16 and pool 64 MB, both off with the boot-arg -xegfxnochunk (start stage 1);
- * -xegfxvmstretch turns xg_vm_stretch on; -xegfxvmdry xg_vm_dry; -xegfxvmkpages sets xg_vm_kpages; -xegfxvmkeep xg_vm_keep; -xegfxnovmguard leaves xg_vm_guard off; -xegfxvmguard sizes the pool by the memory */
+ * -xegfxnovmstretch turns xg_vm_stretch off; -xegfxvmdry xg_vm_dry on; -xegfxnovmkpages xg_vm_kpages off; -xegfxvmkeep xg_vm_keep; -xegfxnovmguard leaves xg_vm_guard off; -xegfxvmguard sizes the pool by the memory */
 void xg_vm_defaults(void);
 int xg_vm_x_boot_flag(const char *name);
 

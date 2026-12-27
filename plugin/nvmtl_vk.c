@@ -4694,7 +4694,7 @@ static unsigned nvmtl_desc_batch(void)
     }
     return (unsigned)n;
 }
-// <wtl> The second number of xe-live, 2097152 (or NVMTL_DESC_FEW=1; off by default): two sets at a time, not 32. Mesa clears every set it hands
+// <wtl> The second number of xe-live, 2097152 (or NVMTL_DESC_FEW=0/1; on by default): two sets at a time, not 32. Mesa clears every set it hands
 // out, 13 thousand instructions each, and a small command buffer takes one or two, whether it draws once or 200 times (textures are in
 // g_heapSet): 980 thousand instructions for it, 580 with this (g15/medir/envio-desenhos.m). CoreAnimation's own scenes take a dozen or so and
 // gain 3.6 % (g15/medir/compor.m). Batches that double waste nearly as much as 32 there. A set is new and cleared either way.

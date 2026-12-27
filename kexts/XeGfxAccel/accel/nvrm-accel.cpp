@@ -2944,9 +2944,10 @@ static unsigned nvXeSurfMark(unsigned int id, bool pending)
 // so i915's own wait boost never runs and the GuC keeps the clock low for a load that comes in short bursts. A composite
 // that took boost_us or more raises the minimum clock; it goes back boost_hold_ms after the last late one. The thread call
 // is the only one that changes the clock. (Idea seen in the ArrowWhatever and cnkzlyr forks; written from scratch.)
-// On by default; boot-arg xegfxboost=0 turns it off at start, a value above 1 also sets boost_max_ms, which ends it for a load that stays late, like a video (xe_boost.h).
+// On by default; boot-arg xegfxboost=0 turns it off at start, a value above 1 sets boost_max_ms, which ends it for a load that stays late, like a video (xe_boost.h).
+// 10 s: longer than an animation or a window being dragged. With a video at 3840x2160 every frame is late, and the floor stayed up for nothing: 0.4 to 1 W more on battery (G15, 2026-12-27).
 #include "xe_boost.h"
-static int gXeBoostOn = 1, gXeBoostUs = 4000, gXeBoostHoldMs = 200, gXeBoostMhz = 0, gXeBoostMaxMs = 0;
+static int gXeBoostOn = 1, gXeBoostUs = 4000, gXeBoostHoldMs = 200, gXeBoostMhz = 0, gXeBoostMaxMs = 10000;
 static struct xe_boost_run gXeBoostRunNow;        // WindowServer's waits only; two at once can at worst start a new run
 static SInt64 gCntXeBoostSteady;
 static volatile int gXeBoostNow;                  // MHz of the floor in force, 0 = none
@@ -3107,7 +3108,7 @@ static void nvaccelInstallSysctl(void)
     sysctl_register_oid(&sysctl__debug_xeaccel_surface_gpu_marks); sysctl_register_oid(&sysctl__debug_xeaccel_surface_gpu_waits);
 #ifdef NMX_XEGFX
     sysctl_register_oid(&sysctl__debug_xeaccel_boost); sysctl_register_oid(&sysctl__debug_xeaccel_boost_us); sysctl_register_oid(&sysctl__debug_xeaccel_boost_hold_ms);
-    { int b = 0; if (PE_parse_boot_argn("xegfxboost", &b, sizeof b)) { gXeBoostOn = b > 0; gXeBoostMaxMs = b > 1 ? b : 0; } }
+    { int b = 0; if (PE_parse_boot_argn("xegfxboost", &b, sizeof b)) { gXeBoostOn = b > 0; if (b > 1) gXeBoostMaxMs = b; } }
     sysctl_register_oid(&sysctl__debug_xeaccel_boost_max_ms); sysctl_register_oid(&sysctl__debug_xeaccel_boost_steady);
     sysctl_register_oid(&sysctl__debug_xeaccel_boost_mhz); sysctl_register_oid(&sysctl__debug_xeaccel_boost_now); sysctl_register_oid(&sysctl__debug_xeaccel_boosts); sysctl_register_oid(&sysctl__debug_xeaccel_boost_late);
 #endif

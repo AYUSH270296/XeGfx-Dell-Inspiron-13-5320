@@ -82,7 +82,7 @@ Safari 的 GPU 进程拒绝映射我们的 Metal 插件，因此 Safari 里视�
 |---|---|
 | `-xeintelfbnomodes` | 只保留固件提供的分辨率和刷新率 |
 | `xegfxmux=1` | **beta，需要更多测试（仅在一台 Dell G15 5530 上测过）。** 针对带显示 mux、且固件设为混合模式的笔记本：在 macOS 运行期间把内建屏幕切到 NVIDIA GPU 或切回。`sudo /Library/XeGfx-G15/xegfx-mux nvidia` 会切换并要求输入屏幕上显示的数字，只有确认后屏幕才留在 NVIDIA，否则会自动切回。`sudo /Library/XeGfx-G15/xegfx-mux intel` 切回 Intel，`/Library/XeGfx-G15/xegfx-mux status` 查询当前位置；重启后总是从 Intel GPU 开始。若屏幕已点亮但 20 秒内无画面，会自动切回。它需要 zip 里的两个 NullMoth kext 和另外三个启动参数：见 [显示 mux](#显示-mux-切换beta)。使用官方 3.4.1 时命令会提示并不做任何改动。手动方式：`sudo sysctl debug.xefb_mux=1`（关闭面板供电和链路）或 `2`（保留链路）放行面板，`0` 切回；经过 `debug.xefb_mux_back` 秒（20）后会自动切回。`3` 和 `4` 作用相同，同时通过 NVIDIA 定义的 ACPI 方法 `MXDS` 和 `MXDM`（Advanced Optimus 等）切换 mux。`debug.xefb_mux_info` 显示执行结果，`ioreg -l \| grep XeFBMuxSwitch` 可查看是否找到 mux 以及指向哪边。固件设置本身永不改动。**首次尝试前请保存好工作。** 如果你测试了，请在 issue 里告诉我们：机型、两块 GPU、`status` 的输出以及你看到的现象 |
-| `xegfxboost=0` | 关闭 0.3.0 之后默认开启的一项功能（0.3.0 及更早版本需要 `xegfxboost=1`）：桌面画面掉帧时提高 GPU 最低频率，在最后一帧后 200 ms 降回。大于 1 的值保持开启，并设定以毫秒为单位的上限：持续掉帧更久的负载（如视频）在结束前不会继续拉高频率。无需重启即可调整：`sudo sysctl debug.xeaccel_boost=0`、`debug.xeaccel_boost_max_ms` |
+| `xegfxboost=0` | 关闭 0.3.0 之后默认开启的一项功能（0.3.0 及更早版本需要 `xegfxboost=1`）：桌面画面掉帧时提高 GPU 最低频率，在最后一帧后 200 ms 降回。大于 1 的值保持开启，并作为以毫秒为单位的上限（默认 10000）：持续掉帧更久的负载（如视频）在结束前不会继续拉高频率。无需重启即可调整：`sudo sysctl debug.xeaccel_boost=0`、`debug.xeaccel_boost_max_ms` |
 | `xegfxpm=1` | 睡眠前让 GPU 下来、唤醒后再拉起，适用于会切断 GPU 供电的睡眠（S3）以及 GPU 丢失的唤醒。默认关闭；测试机上至今验证了三次 Deep Idle 睡眠和一次维护唤醒，尚未在 S3 或休眠上试过。`xegfxpm=2` 还会在屏幕进入 DC9 后向 macOS 请求 GPU 的 PCI 功能进入 D3；可用，但目前尚未发现收益。`sudo sysctl debug.xegfx_pm=1`（或 `2`）无需重启即可生效；`debug.xegfx_pm_test=2` 可在清醒状态下试跑；`debug.xegfx_pm_info` 查看状态 |
 | `xeintelfbpipemisc=1` | 按 Linux 的设置方式对 pipe 取整并保留精度，用于改善 6 bit 面板（display 12 和 13）上的渐变色带；`debug.xefb_pipe_misc` |
 | `xeintelfbhidpi=1` | 实验性：最多五个大于面板分辨率的桌面，由显示引擎缩放到面板，从而让 macOS 以 2x 绘制（1080p 面板上「看起来像 1600x900」）。仅支持 Tiger Lake 与 Alder/Raptor Lake-S 的内建面板；预留约 32 MB；进入或退出这类档位时面板会黑一两秒 |
@@ -96,6 +96,9 @@ Safari 的 GPU 进程拒绝映射我们的 Metal 插件，因此 Safari 里视�
 | `-xefbsleep` | **允许系统睡眠**：不加它时帧缓冲会禁止睡眠（日志里出现 `sleep forbidden`）。它还会记录睡眠路径和 IOGraphics 握手；`sysctl debug.xefb_sleep_info`。笔记本本身必须能睡眠：在缺少或损坏 S3 的机器上，测试机使用 [S0ixStandby](https://github.com/labrouss/S0ixStandby)（Deep Idle；`ioreg -rd1 -c IOPMrootDomain \| grep DeepIdle` 应显示 `Yes`）。与之配合时仍要保留 `-xefbsleep`，并保持其 `-s0ixgpureset` 关闭。**真正的 S3 睡眠目前尚不支持**，即使在 S3 能工作的机器上也是如此：S3 会切断 GPU 供电，而 XeGfx 不会在之后重新启动 GPU（`pmset -g log` 里是 `Wake from Normal Sleep`；Deep Idle 则是 `Wake from Deep Idle`）。休眠同理 |
 | `xegfxdual=0\|1` | 双显卡模式（见 README）：不写 = 自动，0 = 关闭，1 = 开启；`debug.xeaccel_dual` |
 | `-xegfxnoflip` | 把每一帧合成结果拷贝到面板，而不是直接扫描输出（0.1.3）；`debug.xeaccel_iop_xe_flip` |
+| `xegfxagdc_scaled=0` | 在非面板原生分辨率下，macOS 每帧多复制一次整个屏幕，与 0.3.0 及更早版本相同；仅在这些分辨率下画面异常时可试此项 |
+| `-xegfxnoaging` | GPU 队列与 0.3.0 及更早版本相同：排在繁重程序之后的普通程序可能等待 2 秒（`debug.xegfx_aging`） |
+| `-xegfxnovmstretch`、`-xegfxnovmkpages` | 新图像的内存逐页获取，且不为其页表保留内存，与 0.3.0 及更早版本相同（`debug.xegfx_vm_stretch`、`debug.xegfx_vm_kpages`） |
 | `-xegfxnochunk` | 逐页处理 GPU 对象页，不使用清零预留区（0.1.3）；`debug.xegfx_vm_chunk`、`debug.xegfx_vm_pool` |
 | `xegfxvideo=0` | 禁用 Intel 视频解码器与编码器 |
 | `-xegfxnovp9` | 不上报 VP9 硬件解码 |

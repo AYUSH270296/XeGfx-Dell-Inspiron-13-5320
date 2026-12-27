@@ -115,7 +115,7 @@ static SInt64 gAgdcClientSet = 0;
 // debug.xegfx_agdc_fbcapex before WindowServer starts); -1, what the framebuffer offers; 0, the replies are the plane-scaler one alone. The masks show which types WindowServer asked for (bit t = type t) and which we served. </wtl>
 static int    gAgdcFbcapex = -1;   // <wtl> -1: what the framebuffer says its pipe can do (XeFBPipeColour) </wtl>
 static int    gAgdcFbcapexAsked = 0, gAgdcFbcapexServed = 0;
-static int    gAgdcScaled = 0;     // <wtl> 1: in a scaled mode the plane-scaler answer gives the picture's size (XeFBSource), not the panel's </wtl>
+static int    gAgdcScaled = 1;     // <wtl> 1 (xegfxagdc_scaled=0 turns it off): in a scaled mode the plane-scaler answer gives the picture's size (XeFBSource), not the panel's </wtl>
 #endif
 // Slot-table rescans done while answering 0x980 (see nvdaAgdcRescanForReply).
 static SInt64 gAgdcRescans = 0;
@@ -403,7 +403,7 @@ SYSCTL_STRING(_debug, OID_AUTO, nvrmfb_agdc_fbmap, CTLFLAG_RD | CTLFLAG_LOCKED, 
 SYSCTL_INT (_debug, OID_AUTO, nvrmfb_agdc_client_ack, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gAgdcClientAck, 0, "1 = accept WindowServer's 0x2001 client set");
 SYSCTL_QUAD(_debug, OID_AUTO, nvrmfb_agdc_client_set, CTLFLAG_RD | CTLFLAG_LOCKED, &gAgdcClientSet, "0x2001 client-set calls accepted");
 #ifdef NMX_XEGFX
-SYSCTL_INT (_debug, OID_AUTO, xegfx_agdc_scaled, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gAgdcScaled, 0, "1 = in a scaled mode the plane-scaler answer gives the picture's size (boot-arg xegfxagdc_scaled sets it at load; asked at login and mode changes)");
+SYSCTL_INT (_debug, OID_AUTO, xegfx_agdc_scaled, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gAgdcScaled, 0, "1 = in a scaled mode the plane-scaler answer gives the picture's size (default; boot-arg xegfxagdc_scaled=0 turns it off at load; asked at login and mode changes)");
 SYSCTL_INT (_debug, OID_AUTO, xegfx_agdc_bgra, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &nvk5_bgra, 0, "1 = the plane-scaler answer says the plane shows BGRA (boot-arg xegfxagdc_bgra sets it at load; asked at login and mode changes)");
 SYSCTL_INT (_debug, OID_AUTO, nvrmfb_agdc_fbcapex, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gAgdcFbcapex, 0, "colour stages announced: 1 matrix, 2 gamma, 4 linearization, -1 what the framebuffer offers (needs K5; boot-arg xegfxagdc_fbcapex sets it at load)");
 SYSCTL_INT (_debug, OID_AUTO, nvrmfb_agdc_fbcapex_asked, CTLFLAG_RD | CTLFLAG_LOCKED, &gAgdcFbcapexAsked, 0, "bit t = a 0x711 request named type t");

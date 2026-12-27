@@ -1324,18 +1324,21 @@ xg_vm_defaults(void)
 		atomic_store_rel_int(&xg_vm_hold_block, 0);
 		printf("xegfx: vm: -xegfxnoholdblock: user pages held one by one\n");
 	}
-	if (xg_vm_x_boot_flag("-xegfxvmstretch")) {
-		atomic_store_rel_int(&xg_vm_stretch, 1);
-		printf("xegfx: vm: -xegfxvmstretch: the pages of an object in stretches\n");
-	}
+	/* on by default since 0.3.1 (it needed -xegfxvmstretch in our test builds, which now changes nothing); not with -xegfxnochunk, which is the plainest way */
+	if (xg_vm_x_boot_flag("-xegfxnovmstretch")) {
+		atomic_store_rel_int(&xg_vm_stretch, 0);
+		printf("xegfx: vm: -xegfxnovmstretch: the pages of an object one by one\n");
+	} else
+		atomic_store_rel_int(&xg_vm_stretch, !xg_vm_x_boot_flag("-xegfxnochunk"));
 	if (xg_vm_x_boot_flag("-xegfxvmdry")) {
 		atomic_store_rel_int(&xg_vm_dry, 1);
 		printf("xegfx: vm: -xegfxvmdry: an empty pool is waited for, briefly\n");
 	}
-	if (xg_vm_x_boot_flag("-xegfxvmkpages")) {
+	if (xg_vm_x_boot_flag("-xegfxnovmkpages")) {
+		(void)xg_vm_kpages_set(0);
+		printf("xegfx: vm: -xegfxnovmkpages: freed kernel pages not kept\n");
+	} else
 		(void)xg_vm_kpages_set(256);
-		printf("xegfx: vm: -xegfxvmkpages: up to 256 freed kernel pages kept\n");
-	}
 	if (xg_vm_x_boot_flag("-xegfxvmkeep")) {
 		(void)xg_vm_keep_set(xg_vm_keep_auto_mb(xg_vm_x_memsize()));
 		printf("xegfx: vm: -xegfxvmkeep: up to %d MB of freed pages kept for the next picture\n", xg_vm_keep);
@@ -1880,7 +1883,7 @@ xg_vm_kmap_take(vm_offset_t kva, int kind)
 }
 
 /*
- * debug.xegfx_vm_kpages (off by default): the list of the pages of a picture is built from single pages of kernel memory,
+ * debug.xegfx_vm_kpages (256 by default): the list of the pages of a picture is built from single pages of kernel memory,
  * 128 entries in each, and trimmed right after: 64 of them allocated and freed for one picture of 3840x2160. Each one is a
  * whole IOKit allocation, about 26 us to make and 34 to give back. So up to xg_vm_kpages freed ones stay here, still in
  * the run table, and the next caller that asks for a plain page gets one of them. No lock: a slot is taken and filled

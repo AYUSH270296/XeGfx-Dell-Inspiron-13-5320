@@ -37,10 +37,10 @@ int main(void) {
 	is("4K, 8 GB", xg_vm_pool_desk_mb(3840, 2160, 8 * G), 128); is("4K, 4 GB", xg_vm_pool_desk_mb(3840, 2160, 4 * G), 64);
 	is("5K", xg_vm_pool_desk_mb(5120, 2880, 16 * G), 240); is("8K", xg_vm_pool_desk_mb(7680, 4320, 64 * G), 256);
 	is("0", xg_vm_pool_desk_mb(0, 1080, 16 * G), 0); is("absurdo", xg_vm_pool_desk_mb(1u << 31, 9, 16 * G), 0);
-	boot("-xegfxvmstretch"); xg_vm_defaults(); is("em blocos, com o boot-arg", xg_vm_stretch, 1);
-	boot("-xegfxvmdry"); xg_vm_defaults(); is("espera, com o boot-arg", xg_vm_dry, 1); xg_vm_dry = 0; xg_vm_defaults(); xg_vm_dry = 0; boot(""); xg_vm_defaults(); is("espera, desligada", xg_vm_dry, 0); is("folhas, desligadas", kpages, 0); boot("-xegfxvmkpages"); xg_vm_defaults(); is("folhas, com o boot-arg", kpages, 256);
-	boot("-xegfxnochunk"); xg_vm_defaults(); is("em blocos, sem o boot-arg", xg_vm_stretch, 0);
-	boot(""); xg_vm_defaults(); is("em blocos, desligado", xg_vm_stretch, 0); is("boot", cap, 64); xg_vm_pool_desktop(1920, 1080); is("1080p fica", cap, 64);
+	boot("-xegfxnovmstretch"); xg_vm_defaults(); is("em blocos, desligado pelo boot-arg", xg_vm_stretch, 0);
+	boot("-xegfxvmdry"); xg_vm_defaults(); is("espera, com o boot-arg", xg_vm_dry, 1); xg_vm_dry = 0; xg_vm_defaults(); xg_vm_dry = 0; boot(""); xg_vm_defaults(); is("espera, desligada", xg_vm_dry, 0); is("folhas, por padrao", kpages, 256); boot("-xegfxnovmkpages"); xg_vm_defaults(); is("folhas, desligadas pelo boot-arg", kpages, 0);
+	boot("-xegfxnochunk"); xg_vm_defaults(); is("em blocos, nao com -xegfxnochunk", xg_vm_stretch, 0);
+	boot(""); xg_vm_defaults(); is("em blocos, por padrao", xg_vm_stretch, 1); is("boot", cap, 64); xg_vm_pool_desktop(1920, 1080); is("1080p fica", cap, 64);
 	xg_vm_pool_desktop(3840, 2160); is("vai a 4K", cap, 128); xg_vm_pool_desktop(1920, 1080); is("volta", cap, 64);
 	is("a mao", xg_vm_pool_hand(200), 0); xg_vm_pool_desktop(3840, 2160); is("a mao fica", cap, 200);
 	is("0 a mao", xg_vm_pool_hand(0), 0); xg_vm_pool_desktop(1920, 1080); is("desligada fica", cap, 0);

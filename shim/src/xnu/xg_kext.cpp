@@ -1463,7 +1463,7 @@ SYSCTL_INT(_debug, OID_AUTO, xegfx_vm_guard, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm
 SYSCTL_INT(_debug, OID_AUTO, xegfx_hold_block, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_hold_block, 0,
     "1 = user memory held for the GPU as contiguous blocks, not page by page");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_vm_stretch, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_stretch, 0,
-    "1 = the pages of a GEM object taken and given back a run at a time, not one by one (off by default)");
+    "1 = the pages of a GEM object taken and given back a run at a time, not one by one (default)");
 static int
 xegfx_vm_kpages_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *req)
 {
@@ -1475,7 +1475,7 @@ xegfx_vm_kpages_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *
 	return xg_vm_kpages_set(n);
 }
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_vm_kpages, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
-    xegfx_vm_kpages_sysctl, "I", "freed single pages of kernel memory kept for the next list of a picture's pages (0 = none, the default; up to 512)");
+    xegfx_vm_kpages_sysctl, "I", "freed single pages of kernel memory kept for the next list of a picture's pages (0 = none; 256 by default, up to 512)");
 static int
 xegfx_vm_keep_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *req)
 {
@@ -1489,7 +1489,7 @@ xegfx_vm_keep_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *re
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_vm_keep, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
     xegfx_vm_keep_sysctl, "I", "MB of freed picture memory kept above the pool for the next picture, for about 10 s (0 = none, the default)");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_aging, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_aging_fair, 0,
-    "1 = a waiting GPU context goes up a priority band by the time without service; 0 = by the age of its request (default)");
+    "1 = a waiting GPU context goes up a priority band by the time without service (default); 0 = by the age of its request");
 SYSCTL_QUAD(_debug, OID_AUTO, xegfx_aging_raised, CTLFLAG_RD | CTLFLAG_LOCKED, &xg_aging_raised,
     "GPU requests that went up a priority band");
 SYSCTL_QUAD(_debug, OID_AUTO, xegfx_aging_spared, CTLFLAG_RD | CTLFLAG_LOCKED, &xg_aging_spared,

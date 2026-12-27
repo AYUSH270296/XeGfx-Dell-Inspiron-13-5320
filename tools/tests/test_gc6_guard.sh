@@ -55,7 +55,7 @@ t "with the probes off once XeGfx is confirmed" 1200-1265 "-xegfxteste xegfxboot
 for a in "keepsyms=1" "nvrmgc6=0" "xnvrmgc6=1" "nvrmgc6=10"; do t "without the argument: nothing at all" nothing "$a" %01 900 < <(cycle); done
 t "XeGfx without GC6: the count is not touched" never "-xegfxteste xegfxboot=1" %01 900 < <(cycle)
 # XeGfx's own count. x <name> <when, or never> <count before> <end> <flags...>
-xone() { local name=$1 want=$2 got ok=; echo 0 > "$W/now"; echo "-xegfxteste xegfxboot=1" > "$W/args"; echo "$3" > "$W/xcount"; echo "$4" > "$W/end"; mkdir "$W/lib"; : > "$W/status"
+xone() { local name=$1 want=$2 got ok=; echo 0 > "$W/now"; echo "${ARGS:--xegfxteste xegfxboot=1}" > "$W/args"; echo "$3" > "$W/xcount"; echo "$4" > "$W/end"; mkdir "$W/lib"; : > "$W/status"
   shift 4; while [ $# -gt 0 ]; do case $1 in probe) touch "$W/lib/sem-sonda";; *=*) echo "${1#*=}" > "$W/${1%%=*}";; *) touch "$W/$1";; esac; shift; done
   { bash "$T/guarda.sh" > "$W/out" 2>&1; } 2>/dev/null; got=$(cat "$W/xwrites" 2>/dev/null | tr '\n' ' ')
   if [ "$want" = never ]; then [ -z "$got" ] && ok=1; else [ "$(echo $got | wc -w)" -eq 1 ] && [ $got -ge "${want%-*}" ] && [ $got -le "${want#*-}" ] && { [ -f "$W/readonly" ] || [ "$(<"$W/xcount")" = %00 ]; } && ok=1; fi
@@ -78,6 +78,12 @@ x "with the probes off" 190-215 %01 250 probe
 x "the log says it was confirmed" 190-215 %01 250 "says=CONFIRMADO"
 x "NVRAM refuses the write: the log says so" 190-215 %01 250 readonly "says=NAO CONFIRMADO"
 x "NVRAM refuses it at a quick restart" 60-70 %01 250 term=60 readonly "says=NAO CONFIRMADO"
+# an EFI made by hand from the README has xegfxboot=1 and no -xegfxteste (issue 34): the driver starts and is counted, so the start is confirmed too
+ARGS="amfi=0x80 xegfxboot=1" x "xegfxboot=1 alone, three minutes of desktop" 190-215 %01 250
+ARGS="amfi=0x80 xegfxboot=1" x "xegfxboot=1 alone, the retry was in use" 190-215 %81 250
+ARGS="amfi=0x80 xegfxboot=1" x "xegfxboot=1 alone, restarted in order" 60-70 %01 250 term=60
+ARGS="xegfxboot=1" x "xegfxboot=1 alone, hangs after a minute" never %01 65
+ARGS="xegfxboot=0" x "xegfxboot=0: not a start of ours" never %01 250
 # the display has its own count (xeintelfb-starts), which its kext clears after 120 s: "panel" is what it must be at the end, and how often it was written
 x "display: a quick restart clears both" 60-70 %01 250 term=60 pcount=%01 "panel=%00 1"
 x "display: also when the other one is clear" never %00 250 term=60 pcount=%01 "panel=%00 1"

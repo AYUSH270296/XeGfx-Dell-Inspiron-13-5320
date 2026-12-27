@@ -58,7 +58,7 @@ The easiest way is **XeGfx Setup**, the app on the [releases page](https://githu
 Mac, prepares the test EFI, installs and updates the driver, and makes a rescue stick. The full guide is [docs/APP.md](docs/APP.md).
 
 The kexts match only a fake device ID (`ffff`), so on a normal boot none of them takes the GPU. A second OpenCore EFI, on a USB stick,
-gives the iGPU that ID and adds `xegfxboot=1`. If you boot without the stick, your Mac starts as before.
+gives the iGPU that ID and adds `-xegfxteste xegfxboot=1`. If you boot without the stick, your Mac starts as before.
 
 **First installation**
 
@@ -112,6 +112,7 @@ Do not run `spindump` or `stackshot` while the driver is loaded: they have panic
 | Boot-arg | Effect |
 |---|---|
 | `xegfxboot=1` | required: the core and the panel start only with it |
+| `-xegfxteste` | required up to 0.3.0, next to `xegfxboot=1`: the service that confirms a good start runs only with it. Without it the driver turns itself off after a few restarts |
 | `xegfxdual` | dual GPU: absent = automatic (on when another GPU has a Metal driver), `0` = off, `1` = on |
 | `xeintelfbpower=<bits>` | screen power saving at boot, the same bits as `debug.xefb_power` (CHANGELOG 0.1.1); 249881 on the G15 |
 | `-xegfxnoflip` | copies each composited frame to the panel instead of scanning it out directly (the default before 0.1.3) |

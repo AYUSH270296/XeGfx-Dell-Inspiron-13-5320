@@ -165,6 +165,8 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   The log is `nvmtl-passtime-<pid>.log` in WindowServer's temporary folder; `g15/medir/passadas-janela.sh` turns it on, reads it and puts the file back. Until now this needed a development build.
 - **With the HiDPI modes on (`xeintelfbhidpi=1`), System Settings lists the panel's own size twice**: the shrunk 4K desktop and the plain 1x mode, as "low resolution". It showed one line for both,
   always the 4K one. Confirmed on the G15. `xeintelfbhidpi=3` keeps the old list.
+- **The start guard also works with `xegfxboot=1` alone** ([issue 34](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/34)). An EFI made by hand from the README had no `-xegfxteste`, and the service that
+  confirms a good start did nothing without it. The kext counted every start and nobody confirmed them, so after a few restarts the driver stayed off, with nothing wrong. XeGfx Setup adds both arguments.
 
 ## rodgod-rr 0.3.0 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)
 

@@ -1,11 +1,12 @@
 #!/bin/bash
-# Servico do boot com o XeGfx, pelo SSD ou pendrive (boot-arg -g15xegfx ou -xegfxteste). Sem esses boot-args sai logo, sem fazer nada.
+# Servico do boot com o XeGfx, pelo SSD ou pendrive (boot-arg xegfxboot=1, -g15xegfx ou -xegfxteste). Sem esses boot-args sai logo, sem fazer nada.
+# xegfxboot=1 basta: e ele que faz o nucleo contar a partida, e uma contada que ninguem confirma desliga o driver nas seguintes (issue 34).
 # Guarda os logs em /Library/XeGfx-G15/logs e, no boot nativo, confirma o boot quando ha quadros na tela por 3 min.
 # Nunca reinicia a maquina: para voltar ao normal, use uma EFI sem o XeGfx.
 # Com /Library/XeGfx-G15/sem-sonda (modo medida) a guarda sai logo depois do CONFIRMADO.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 BA=" $(sysctl -n kern.bootargs) "
-XE=; case "$BA" in *" -g15xegfx "*|*" -xegfxteste "*) XE=1;; esac
+XE=; case "$BA" in *" xegfxboot=1 "*|*" -g15xegfx "*|*" -xegfxteste "*) XE=1;; esac
 
 # GC6 of the NVIDIA GPU (boot argument nvrmgc6). The NVRM kext counts each start with it in the NVRAM variable nvrm-gc6-starts, and comes up
 # without it when it finds a start nobody confirmed. Here a start is confirmed, always with the desktop up: once the GPU went in and came

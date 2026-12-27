@@ -177,7 +177,7 @@ case "$ACAO" in
   instalar)
     raiz; [ -z "$RAIZ" ] || { echo "instalar so no sistema rodando"; exit 1; }
     confere_pacote; confere_assina
-    NOPD=; case "$(sysctl -n kern.bootargs)" in *-g15xegfx*|*-xegfxteste*) NOPD=1;; esac
+    NOPD=; case "$(sysctl -n kern.bootargs)" in *xegfxboot=1*|*-g15xegfx*|*-xegfxteste*) NOPD=1;; esac
     if [ -n "$NOPD" ]; then
       echo "atualizando o XeGfx em uso: a versao nova entra no proximo boot"
     fi

@@ -11,7 +11,8 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **Less CPU when an app converts video for the first time, Discord for one** ([#23](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/23)). VideoToolbox's conversion shader is large, and its bindings were read
   once per thread and per copy: eight threads together did the same work eight times, and a shader the translator refuses was read again, about 0.8 s of CPU, on every copy. Now it is read once in each process, and a refusal is kept.
   The reading itself also skips a question whose answer nothing used. On the G15, first conversion with an empty cache and 4 at a time (`g15/medir/transfere.m`): 14 to 16 s became 9 to 9.5 s, and the CPU time 22 to 26 s became 11 to 12 s.
-  In 1196 shaders of this Mac's cache the translation is the same, byte for byte. Not measured in Discord itself yet. The shader cache is made again once after the update.
+  In 1196 shaders of this Mac's cache the translation is the same, byte for byte. Not measured in Discord itself yet.
+  **The first login after the update is slow, once:** the shader cache is made again. On the G15 the screen stayed black for about half a minute between the login window and the desktop, and the wallpaper came later. Let it finish, do not power the laptop off.
 - **A slow refresh rate on a fast panel: the driver sleeps until the frame is shown, instead of waking the CPU every millisecond. Off by default** (`xegfxflippause=1`, or `sudo sysctl debug.xeaccel_iop_xe_flip_pause=1` until the next start).
   A 120 Hz panel set to 90, 60 or 48 Hz draws at full speed and then pauses, more than half of the time at 60 Hz. Nearly every frame was handed over inside that pause, where the driver spun for 2 ms and then woke every millisecond, up to 15 times a frame at 60 Hz.
   Tested on a simulated display at 120, 90, 60 and 48 Hz; not measured on a laptop yet.

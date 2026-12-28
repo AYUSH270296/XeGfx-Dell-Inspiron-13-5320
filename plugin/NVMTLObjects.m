@@ -8435,6 +8435,7 @@ static void nvmtl_late_present(void) {
 // (nvmtl_bind_embedded). 134217728, for WindowServer, off by default: a queue of its that asked for no GPU priority works one band above the apps (nvmtlBand).
 // 268435456, for WindowServer, re-read, off by default: CoreAnimation's wait for the GPU in the middle of a frame is skipped (nvmtl_ca_periodic). 536870912, for
 // the other processes, likewise: a command buffer that touches no surface does not hold the app at commit (nvmtl_bare_nowait).
+// 1073741824, for the other processes, read when each starts, off by default: low-latency encoding sessions, refused by macOS, on our encoder (video/vt/xelowlat.c).
 // 512 constant tables read as one block; read when the process starts, so it needs a restart to change (WindowServer survives a logout).
 // 2097152 surface textures kept 1.5 s for the next wrap (NVMTLDevice.m), 268435456 half constants read together, 536870912 shared blocks, 1073741824 list of the memory in use.
 #define NVMTL_XE_LIVE_DEFAULT (512u | 8192u | 16384u | 2097152u | 33554432u | 67108864u | 268435456u | 536870912u | 1073741824u)

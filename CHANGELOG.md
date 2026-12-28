@@ -15,6 +15,10 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **A slow refresh rate on a fast panel: the driver sleeps until the frame is shown, instead of waking the CPU every millisecond. Off by default** (`xegfxflippause=1`, or `sudo sysctl debug.xeaccel_iop_xe_flip_pause=1` until the next start).
   A 120 Hz panel set to 90, 60 or 48 Hz draws at full speed and then pauses, more than half of the time at 60 Hz. Nearly every frame was handed over inside that pause, where the driver spun for 2 ms and then woke every millisecond, up to 15 times a frame at 60 Hz.
   Tested on a simulated display at 120, 90, 60 and 48 Hz; not measured on a laptop yet.
+- **Low-latency video encoding on the Intel GPU, for Discord's screen share. Off by default** (`1073741824` in the second number of `xe-live`: `echo "1981833728 1139048449" | sudo tee /Library/GPUBundles/nvmtl-xe/xe-live`
+  gives the defaults plus this one; an app sees it when it starts again). An app that asks VideoToolbox for low-latency rate control got error -12902 and no encoder: macOS looks for Apple's own video hardware by name before it asks any other.
+  Discord asks for it when a share starts, and on the G15 with 0.3.1 its log showed that error and no frame encoded. With the switch, when macOS refuses and only then, the session is made again on our H.264 or HEVC encoder;
+  a size that ours does not take keeps macOS's answer. Tested outside Discord with the settings Discord uses, in 1280x720: 30 of 30 pictures, decoded and compared with the source. Not tried in Discord yet.
 - **XeGfx Setup: Simplified Chinese is complete**, by [ARMINCHEN789](https://github.com/ARMINCHEN789) ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)): the 282 texts that 0.3.1 still showed in English, mostly the Boot-args and GC6 ones.
 
 ## rodgod-rr 0.3.1 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)

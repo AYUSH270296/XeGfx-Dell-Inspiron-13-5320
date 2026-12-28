@@ -662,6 +662,11 @@ static void nvmtl_nmxvt_register(void)
         int rating = 1200;   /* above libnvencvt (1100) and NullMoth's NVDEC (1000): the Intel engine decodes, the RTX sleeps */
         { const char *rv = getenv("XEVT_RATING"); if (rv && atoi(rv) > 0) rating = atoi(rv); }
         int32_t st = r(rating);
+        {   // low-latency encoding sessions (video/vt/xelowlat.c): 1073741824 in xe-live's second number, read when the process starts, off by default
+            extern unsigned nvmtl_xe_live_second(void);   // NVMTLObjects.m
+            void (*low)(int) = (void (*)(int))dlsym(h, "NMXVT_LowLatency");
+            if (low) low((nvmtl_xe_live_second() & 1073741824u) != 0);
+        }
         nvlog("nmxvt: XeGfx H.264 decoder %s in %s (%d, rating %d, %s)", st ? "NOT registered" : "REGISTERED", getprogname(), (int)st, rating, path);
 #else
         int32_t st = r(1100);

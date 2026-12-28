@@ -7,7 +7,7 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **Display 13: the black screen after a real S3 sleep, where the firmware runs the panel from the CMTG** ([#39](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/39)). The firmware of an XPS 13 9320 (`a7a0`) has transcoder A
   follow a separate timing generator, the CMTG. S3 stops it, and the driver wrote the "follow it" bit back: the link trained, but no frame was ever sent. The readings of issue 39 show the generator on before the sleep and off after it.
   When the panel comes back and the generator is off, the transcoder now runs on its own timing. Nothing changes while the generator runs, or on a laptop whose firmware does not use it.
-  **Not tried on that laptop yet**: tested only against a model of the registers (`tools/tests/test_xifb_lost.sh`). The hang seen there after an S3 sleep is a separate problem, still without a known cause.
+  **Confirmed on that laptop by its owner** with 0.3.2-beta.1: the picture came back with the default settings, after a sleep of 20 s and one of 12 minutes. The hang that 0.3.1 had there after an S3 sleep did not come back in those tests; its cause is still not known.
 - **XeGfx Setup: Simplified Chinese is complete**, by [ARMINCHEN789](https://github.com/ARMINCHEN789) ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)): the 282 texts that 0.3.1 still showed in English, mostly the Boot-args and GC6 ones.
 
 ## rodgod-rr 0.3.1 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)

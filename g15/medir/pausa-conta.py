@@ -8,7 +8,7 @@ def q(v, p): v = sorted(v); i = (len(v) - 1) * p; a = int(i); b = min(a + 1, len
 n = lambda x, d=1: f'{x:.{d}f}'.replace('.', ',')
 def conta(linhas):
     fora = {}; r = []
-    d = [[float(x) for x in l.split('\t')] for l in linhas if l.strip()]
+    d = [[float(x.replace(',', '.')) for x in l.split('\t')] for l in linhas if l.strip()]
     if not d: return ['nenhum trecho']
     lim = 2 * median(x[9] for x in d) + 5; r.append(f'trechos: {len(d)}; fora da conta: outros programas acima de {n(lim)}% de um nucleo')
     for hz in dict.fromkeys(int(x[0]) for x in d):

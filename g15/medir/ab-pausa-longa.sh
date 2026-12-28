@@ -4,6 +4,7 @@
 # (g15/medir/pausa-conta.py, regra fixa, igual para os dois lados). Espera o Mac se acalmar antes de comecar. ~13 min nas quatro taxas.
 #   bash g15/medir/ab-pausa-longa.sh [taxas, ex.: "60 48"]     feche o Claude e nao use o Mac; Ctrl+C para, e tudo volta ao que era
 #   PARES=9 SEG=8        ENSAIO=1: nao muda a chave, nao pede senha nem espera a calma
+export LC_ALL=C   # no Terminal em portugues o awk e o ps usam virgula, e o tempo dos programas perdia os centesimos
 cd "$(dirname "$0")/../.." || exit 1; K=debug.xeaccel_iop_xe_flip_pause; M=/private/tmp/xegfx-medindo; P=../xegfx-build/testes/bin/pkgc
 PARES=${PARES:-9}; SEG=${SEG:-8}; A=$(sysctl -n $K 2>/dev/null); [ -n "$A" ] || { echo "PAREI: este driver nao tem a chave $K"; exit 1; }
 for f in out/espia-troca out/quadros out/tela-hz "$P"; do [ -x "$f" ] || { echo "PAREI: falta $f"; exit 1; }; done

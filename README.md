@@ -116,7 +116,7 @@ Do not run `spindump` or `stackshot` while the driver is loaded: they have panic
 | `xegfxdual` | dual GPU: absent = automatic (on when another GPU has a Metal driver), `0` = off, `1` = on |
 | `xeintelfbpower=<bits>` | screen power saving at boot, the same bits as `debug.xefb_power` (CHANGELOG 0.1.1); 249881 on the G15 |
 | `-xegfxnoflip` | copies each composited frame to the panel instead of scanning it out directly (the default before 0.1.3) |
-| `xegfxflippause=1` | beta: on a fast panel set to a slower rate (120 Hz at 90, 60 or 48), sleeps until the frame is shown instead of polling for it; `debug.xeaccel_iop_xe_flip_pause` until the next start |
+| `xegfxflippause=0` | on a fast panel set to a slower rate (120 Hz at 60 or 48), polls for each frame as up to 0.3.1 instead of sleeping until it is shown; `debug.xeaccel_iop_xe_flip_pause` until the next start |
 | `-xegfxnochunk` | allocates GPU object pages one at a time, as before 0.1.3 |
 | `xegfxagdc_scaled=0` | macOS copies the whole screen once more per frame in every resolution but the panel's own, as up to 0.3.0; try it if the picture is wrong only there |
 | `-xegfxnoaging` | the GPU's queue as up to 0.3.0: behind heavy programs an ordinary one can wait 2 s (`debug.xegfx_aging`) |

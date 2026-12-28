@@ -16,9 +16,11 @@ static inline uint32_t xe_flippause_us(unsigned line, unsigned active, unsigned 
 template <class D> static inline bool xe_flippause(D &d, unsigned active, unsigned total, unsigned lineNs, unsigned &slept, unsigned &late)
 {
     slept = late = 0;
-    if (d.line() < active) return false;
+    const unsigned first = d.line();
+    if (first < active) return false;
     bool live = d.live();                                   // handed over just before the vblank: it is landing now
     for (int i = 0; i < 5 && !live; i++) { d.delay(20); live = d.live(); }
+    if (!live && d.line() == first) return false;           // the counter stands still (panel in self refresh): it says nothing about when
     for (int i = 0; i < 4 && !live; i++) {
         const uint32_t us = xe_flippause_us(d.line(), active, total, lineNs);
         if (!us) break;

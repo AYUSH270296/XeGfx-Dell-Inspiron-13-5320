@@ -5,9 +5,10 @@
 static bool gNew;                                            // false: as in 0.3.1
 struct Disp {
     unsigned active, total, lineNs; double now, latch;       // ns; latch: when the armed address goes live
+    unsigned stuck = 0;                                      // not 0: the line counter stands at this line (panel in self refresh)
     unsigned wakes = 0; double spun = 0; double jitter = 0;  // jitter: how late a timer fires, as a part of its interval
     double frame() const { return (double)total * lineNs; }
-    unsigned line() { return (unsigned)((unsigned long long)(now / lineNs) % total); }
+    unsigned line() { return stuck ? stuck : (unsigned)((unsigned long long)(now / lineNs) % total); }
     void arm(unsigned at) { now = 5 * frame() + (double)at * lineNs + 1; const double f = 5 * frame(), v = f + (double)active * lineNs; latch = now < v ? v : v + frame(); }
     bool live() { return now >= latch; }
     void delay(unsigned us) { now += us * 1e3; spun += us; }
@@ -61,6 +62,13 @@ int main(int c, char **v)
             snprintf(w, sizeof w, "%u Hz, armed in the vblank", r.hz); run(w, r.total, 1080, r.total, j);
         }
     }
+    double worst = 0;                                        // the counter stands still in the vblank and the frame lands when it wants
+    for (int us = 0; us < 16000; us += 50) {
+        Disp d{1080, 2288, 7280, 0, 0}; d.stuck = 1500; d.latch = us * 1e3; flip(d);
+        if (!d.live()) { puts("BAD counter standing still: never went live"); bad = 1; }
+        if (d.now - d.latch > worst) worst = d.now - d.latch;
+    }
+    printf("%s counter standing still in the vblank: seen %.2f ms after it went live\n", worst <= 1.2e6 ? "ok " : "BAD", worst / 1e6); bad |= worst > 1.2e6;
     eq("in the picture: no sleep", xe_flippause_us(1079, 1080, 2288, 7280), 0);
     eq("a line past the end (a register read as garbage): no sleep", xe_flippause_us(0xfffff, 1080, 2288, 7280), 0);
     eq("no height in the high half: no sleep", xe_flippause_us(1500, 1080, 1, 7280), 0);

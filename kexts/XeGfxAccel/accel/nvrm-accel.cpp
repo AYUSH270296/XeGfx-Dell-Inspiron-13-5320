@@ -2007,7 +2007,7 @@ extern struct sysctl_oid sysctl__debug_xeaccel_iop_xe_tile_ok, sysctl__debug_xea
 extern struct sysctl_oid sysctl__debug_xeaccel_iop_xe_flip, sysctl__debug_xeaccel_iop_xe_flip_ok, sysctl__debug_xeaccel_iop_xe_flip_fallback, sysctl__debug_xeaccel_iop_xe_flip_busy, sysctl__debug_xeaccel_iop_xe_flip_us, sysctl__debug_xeaccel_iop_xe_flip_us_max;
 extern struct sysctl_oid sysctl__debug_xeaccel_colour, sysctl__debug_xeaccel_colour_vid, sysctl__debug_xeaccel_colour_err, sysctl__debug_xeaccel_colour_dirty;
 extern struct sysctl_oid sysctl__debug_xeaccel_iop_xe_flip_pause, sysctl__debug_xeaccel_iop_xe_flip_pauses, sysctl__debug_xeaccel_iop_xe_flip_pause_late;
-static int gXeFlipPauseOn;
+static int gXeFlipPauseOn = 1;   // on by default since 28/12 (G15: 2.7 W less at 60 Hz, none at 120); boot-arg xegfxflippause=0 starts with it off
 static void nvXeFlipHome(IOService *fb);
 static int gIopXeFlip = 1;   // on by default since 032xeflip passed (19/12); boot-arg -xegfxnoflip starts with it off
 static void nvXeVblSysctls(void)
@@ -2561,7 +2561,7 @@ SYSCTL_QUAD(_debug, OID_AUTO, xeaccel_iop_xe_flip_fallback, CTLFLAG_RD | CTLFLAG
 SYSCTL_QUAD(_debug, OID_AUTO, xeaccel_iop_xe_flip_busy, CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_KERN, &gCntXeFlipBusy, "flips not live after 50 ms, or found still landing");
 SYSCTL_INT(_debug, OID_AUTO, xeaccel_iop_xe_flip_us, CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_KERN, &gXeFlipUs, 0, "last flip, arm to PLANE_SURFLIVE, us");
 SYSCTL_INT(_debug, OID_AUTO, xeaccel_iop_xe_flip_us_max, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gXeFlipUsMax, 0, "longest flip, us (write 0 to reset)");
-SYSCTL_INT(_debug, OID_AUTO, xeaccel_iop_xe_flip_pause, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gXeFlipPauseOn, 0, "1 = a flip armed in the vblank sleeps to the next one in one go, 0 (default) = polled (boot-arg xegfxflippause=1)");
+SYSCTL_INT(_debug, OID_AUTO, xeaccel_iop_xe_flip_pause, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &gXeFlipPauseOn, 0, "1 (default) = a flip armed in the vblank sleeps to the next one in one go, 0 = polled (boot-arg xegfxflippause=0)");
 SYSCTL_QUAD(_debug, OID_AUTO, xeaccel_iop_xe_flip_pauses, CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_KERN, &gCntXeFlipPause, "flips that slept through the rest of a vblank");
 SYSCTL_QUAD(_debug, OID_AUTO, xeaccel_iop_xe_flip_pause_late, CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_KERN, &gCntXeFlipPauseLate, "of those, how many woke with the frame already on the panel");
 // Colour the display pipe is asked to apply (it is only asked when XeGfxAGDC announces the stages: xegfxagdc_colour).

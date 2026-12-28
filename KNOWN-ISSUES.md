@@ -7,6 +7,7 @@ in the [CHANGELOG](CHANGELOG.md): if you still see one of them, open an issue.
 
 | Area | Problem in 0.3.1 |
 |---|---|
+| Unity games, and apps with a memory allocator of their own | They abort in `libLLVM.dylib` the first time they read a shader that is not in the cache, so a game can stop opening after an update. Found with Hollow Knight. |
 | S3 sleep | The screen stays black after S3, and on an XPS 13 9320 (`a7a0`, [#39](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/39)) the laptop did not come back at all from three sleeps. Do not use S3 with 0.3.1. [0.3.2-beta.1](https://github.com/rodgod-rr/XeGfx-intel-drivers/releases/tag/v0.3.2-beta.1) has the fix for the black screen: the same laptop woke with a picture from 20 s and from 12 minutes. The hang did not come back there, but its cause is not known. |
 | First video conversion in an app | The first time an app converts video (Discord, for one), it can stop for many seconds with several CPU cores busy ([#23](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/23)): each thread reads the same large shader. The next version reads it once. |
 | Discord's screen share | macOS refuses the low-latency encoding that Discord asks for (error -12902), and no frame is encoded. The next version has a switch that gives it our encoder, off by default: it opens in Discord on the G15, but no viewer has checked the picture yet. An app that finds the function by name at run time is not covered. |

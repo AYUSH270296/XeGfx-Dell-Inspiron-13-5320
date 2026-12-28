@@ -20,6 +20,8 @@ typedef unsigned int u_int; typedef unsigned long u_long, vm_paddr_t, vm_pindex_
 #define panic(...) do { fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); abort(); } while (0)
 #define XG_RUN_PAGES 1
 #define XG_RUN_FICT 3
+#define XG_RUN_PART 5
+#define XG_LOOSE_HELPERS_ONLY
 #define VPB_UNBUSIED 1u
 #define VPRC_OBJREF 0x80000000u
 #define VM_PAGER_OK 0
@@ -29,7 +31,8 @@ typedef unsigned int u_int; typedef unsigned long u_long, vm_paddr_t, vm_pindex_
 #define atomic_load_int(p) __atomic_load_n(p, __ATOMIC_ACQUIRE)
 #define atomic_fetchadd_long(p, v) __atomic_fetch_add(p, (u_long)(v), __ATOMIC_ACQ_REL)
 typedef struct vm_page { struct vm_object *object; u_long pindex, phys_addr; volatile u_int ref_count, busy_lock; u8 valid, dirty; int usada; char resto[56]; } *vm_page_t;
-struct xg_vm_run { u_long pa, npages; volatile u_long nlive; int kind; struct vm_page pages[]; };
+struct xg_vm_run { u_long pa, npages; volatile u_long nlive; int kind; char *kva; union { struct xg_vm_run *part, *whole; }; struct vm_page pages[]; };
+#include "../shim/include/xg_loose.h"
 typedef struct vm_object { pthread_mutex_t t; u_long size; vm_page_t *pg; } *vm_object_t;
 #define VM_OBJECT_WLOCK(o) pthread_mutex_lock(&(o)->t)
 #define VM_OBJECT_WUNLOCK(o) pthread_mutex_unlock(&(o)->t)
@@ -55,21 +58,30 @@ static struct xg_vm_run *novo(u_long n) {                 // proximo lugar livre
     pthread_mutex_unlock(&mt);
     for (u_long i = 0; i < n; i++) { r->pages[i].phys_addr = r->pa + ptoa(i); r->pages[i].busy_lock = VPB_UNBUSIED; }
     return r; }
+// bloco espalhado (debug.xegfx_vm_loose): as paginas onde houver lugar, as vezes vizinhas; na tabela, um trecho de cada vez
+static struct xg_vm_run *solto(u_long n) { static unsigned s = 77; struct xg_vm_run *r = calloc(1, sizeof *r + n * (sizeof(struct vm_page) + sizeof *r)), *p = NULL; r->npages = r->nlive = n; r->kind = XG_RUN_PAGES; r->part = (struct xg_vm_run *)&r->pages[n]; r->kva = (char *)1048576;
+    pthread_mutex_lock(&mt); u_long b = 0;
+    for (u_long i = 0; i < n; i++) { if (i && rand_r(&s) % 3 == 0 && b + 1 < NP && !ocup[b + 1]) b++; else do b = 1 + rand_r(&s) % (NP - 1); while (ocup[b]); ocup[b] = 1;
+        r->pages[i].phys_addr = ptoa(b); r->pages[i].busy_lock = VPB_UNBUSIED; if (p && atop(p->pa) + p->npages == b) { p->npages++; continue; }
+        p = p ? p + 1 : r->part; p->pa = ptoa(b); p->npages = 1; p->kind = XG_RUN_PART; p->kva = r->kva + ptoa(i); p->whole = r; tab[b] = p; }
+    blocos++; pthread_mutex_unlock(&mt); return r; }
 static void xg_vm_run_destroy(struct xg_vm_run *r) {
     for (u_long i = 0; i < r->npages; i++) if (r->pages[i].ref_count || r->pages[i].object) panic("bloco apagado com pagina em uso");
+    if (xg_vm_run_loose(r)) { pthread_mutex_lock(&mt); struct xg_vm_run *p = r->part; for (u_long i = 0; i < r->npages; i += p->npages, p++) { u_long k = atop(p->pa); if (tab[k] != p) panic("trecho apagado duas vezes"); tab[k] = NULL; memset(ocup + k, 0, p->npages); } blocos--; pthread_mutex_unlock(&mt);
+        memset(r, 0xdb, sizeof *r + r->npages * (sizeof(struct vm_page) + sizeof *r)); free(r); return; }
     pthread_mutex_lock(&mt); u_long b = atop(r->pa); if (tab[b] != r) panic("bloco apagado duas vezes"); tab[b] = NULL; memset(ocup + b, 0, r->npages); blocos--; pthread_mutex_unlock(&mt);
     memset(r, 0xdb, sizeof *r + r->npages * sizeof(struct vm_page)); free(r); }
-static void solta_mem(vm_page_t m) { struct xg_vm_run *r = xg_vm_run_find(m->phys_addr); if (!r) panic("pagina sem bloco"); if (atomic_fetchadd_long(&r->nlive, -1) == 1) xg_vm_run_destroy(r); }
+static void solta_mem(vm_page_t m) { struct xg_vm_run *r = xg_vm_run_whole(xg_vm_run_find(m->phys_addr)); if (!r) panic("pagina sem bloco"); if (atomic_fetchadd_long(&r->nlive, -1) == 1) xg_vm_run_destroy(r); }
 static bool limpa(vm_page_t m) { if (m->ref_count & ~VPRC_OBJREF) panic("pagina presa sendo apagada"); m->ref_count = 0; m->object = NULL; m->valid = m->dirty = 0; return true; }
 static void xg_vm_wire(vm_page_t m) { __atomic_fetch_add(&m->ref_count, 1, __ATOMIC_ACQ_REL); }
 static void linux_free_pages(vm_page_t m, u_int o) { (void)o; u_int a = __atomic_fetch_add(&m->ref_count, -1u, __ATOMIC_ACQ_REL);
     if (!(a & ~VPRC_OBJREF)) panic("solta sem estar presa"); if (a == 1) { limpa(m); solta_mem(m); } }
-static _Thread_local unsigned sem = 1; static int avulsas;           // 1 em cada N blocos cai em paginas avulsas, como com a reserva vazia
+static _Thread_local unsigned sem = 1; static int avulsas, soltos;           // 1 em cada N blocos cai em paginas avulsas, como com a reserva vazia
 static void entra(vm_object_t o, vm_page_t m, u_long i) { m->object = o; m->pindex = i; m->ref_count |= VPRC_OBJREF; m->valid = 0xff; o->pg[i] = m; }
 static int vm_page_grab_valid(vm_page_t *mp, vm_object_t o, u_long i, int f) { (void)f;
     if (i >= o->size) panic("fora do objeto");
     if (!o->pg[i]) { bool cabe = i % C == 0 && i + C <= o->size; for (u_long k = 0; cabe && k < C; k++) cabe = !o->pg[i + k];
-        if (cabe && !(avulsas && rand_r(&sem) % (unsigned)avulsas == 0)) { struct xg_vm_run *r = novo(C); for (u_long k = 0; k < C; k++) entra(o, &r->pages[k], i + k); }
+        if (cabe && !(avulsas && rand_r(&sem) % (unsigned)avulsas == 0)) { struct xg_vm_run *r = soltos && rand_r(&sem) % (unsigned)soltos == 0 ? solto(C) : novo(C); for (u_long k = 0; k < C; k++) entra(o, &r->pages[k], i + k); }
         else entra(o, &novo(1)->pages[0], i); }
     vm_page_t m = o->pg[i]; if (m->busy_lock != VPB_UNBUSIED) m->busy_lock = VPB_UNBUSIED; if (!vm_page_all_valid(m)) m->valid = 0xff;
     xg_vm_wire(m); *mp = m; return VM_PAGER_OK; }
@@ -84,7 +96,7 @@ struct sgt_iter { struct scatterlist *sgp; u_long pfn; unsigned curr, max; };
 struct folio_batch { unsigned nr; struct folio *f[15]; };
 struct drm_i915_private { int x; }; struct intel_memory_region { u_long region; };
 int xg_vm_stretch;
-static vm_page_t PHYS_TO_VM_PAGE(u_long pa) { struct xg_vm_run *r = xg_vm_run_find(pa); return r ? &r->pages[atop(pa - r->pa)] : NULL; }
+static vm_page_t PHYS_TO_VM_PAGE(u_long pa) { struct xg_vm_run *r = xg_vm_run_find(pa); return r ? xg_vm_run_page(r, pa) : NULL; }
 #define page_to_phys(m) ((m)->phys_addr)
 #define page_to_pfn(m) atop((m)->phys_addr)
 #define pfn_to_page(n) PHYS_TO_VM_PAGE(ptoa(n))
@@ -177,7 +189,7 @@ static void *fio(void *a) { sem = (unsigned)(uintptr_t)a * 7919 + 1; enum { V = 
 static double us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e6 + t.tv_nsec / 1e3; }
 int main(int c, char **a) { if (c > 1) voltas = atoi(a[1]); int ok = 1;
     // a mesma lista nos dois modos, para o mesmo objeto
-    for (int q = 0; q < 400; q++) { sem = (unsigned)q + 1; avulsas = q % 3 ? 5 : 0; u_long n = 1 + rand_r(&sem) % 900; unsigned ms = q % 4 ? 0xfffff000u : PAGE_SIZE << q % 7; vm_object_t o = objeto(n); struct sg_table x, y;
+    for (int q = 0; q < 400; q++) { sem = (unsigned)q + 1; avulsas = q % 3 ? 5 : 0; soltos = q % 5 < 2 ? 0 : 1 + q % 5 % 2; u_long n = 1 + rand_r(&sem) % 900; unsigned ms = q % 4 ? 0xfffff000u : PAGE_SIZE << q % 7; vm_object_t o = objeto(n); struct sg_table x, y;
         xg_vm_stretch = q % 2; shmem_sg_alloc_table(&i915, &x, ptoa(n), &regiao, o, ms); xg_vm_stretch ^= 1; shmem_sg_alloc_table(&i915, &y, ptoa(n), &regiao, o, ms);
         confere(&x, o, n, ms, 2, NULL); confere(&y, o, n, ms, 2, NULL); u_long px = 0, py = 0; for (unsigned i = 0; i < x.nents; i++) px += x.sgl[i].length; for (unsigned i = 0; i < y.nents; i++) py += y.sgl[i].length;
         bool igual = x.nents == y.nents && px == py; for (unsigned i = 0; igual && i < x.nents; i++) igual = x.sgl[i].p == y.sgl[i].p && x.sgl[i].length == y.sgl[i].length;
@@ -185,9 +197,9 @@ int main(int c, char **a) { if (c > 1) voltas = atoi(a[1]); int ok = 1;
         shmem_sg_free_table(&x, o, 1, 1); xg_vm_stretch ^= 1; shmem_sg_free_table(&y, o, 1, 0); for (u_long i = 0; i < n; i++) if (o->pg[i]->dirty != 0xff || !o->pg[i]->usada) panic("marca perdida");
         apaga(o, q % 2); }
     printf("%s a lista da GPU sai igual nos dois modos (400 objetos)\n", ok ? "ok  " : "ERRO"); if (blocos) { printf("ERRO sobraram %ld blocos\n", blocos); ok = 0; }
-    for (int m = 0; m < 2; m++) { avulsas = m ? 4 : 0; pthread_t t[6]; for (uintptr_t i = 0; i < 6; i++) pthread_create(&t[i], 0, fio, (void *)(i + 1)); for (int i = 0; i < 6; i++) pthread_join(t[i], 0);
-        printf("%s 6 threads, chave trocando%-28s sobras: %ld blocos\n", blocos ? "ERRO" : "ok  ", m ? ", com paginas avulsas" : "", blocos); ok &= !blocos; }
-    avulsas = 0; for (int m = 0; m < 2; m++) { xg_vm_stretch = m; double melhor[3] = {1e9, 1e9, 1e9}; long b = 0; for (int q = 0; q < 30; q++) { vm_object_t o = objeto(8100); struct sg_table t; buscas = 0; double t0 = us(); shmem_sg_alloc_table(&i915, &t, ptoa(8100), &regiao, o, 0xfffff000u);
+    for (int m = 0; m < 4; m++) { avulsas = m % 2 ? 4 : 0; soltos = m < 2 ? 0 : m - 1; pthread_t t[6]; for (uintptr_t i = 0; i < 6; i++) pthread_create(&t[i], 0, fio, (void *)(i + 1)); for (int i = 0; i < 6; i++) pthread_join(t[i], 0);
+        printf("%s 6 threads, chave trocando%-28s sobras: %ld blocos\n", blocos ? "ERRO" : "ok  ", m == 3 ? ", avulsas e espalhados" : m == 2 ? ", so blocos espalhados" : m ? ", com paginas avulsas" : "", blocos); ok &= !blocos; }
+    avulsas = soltos = 0; for (int m = 0; m < 2; m++) { xg_vm_stretch = m; double melhor[3] = {1e9, 1e9, 1e9}; long b = 0; for (int q = 0; q < 30; q++) { vm_object_t o = objeto(8100); struct sg_table t; buscas = 0; double t0 = us(); shmem_sg_alloc_table(&i915, &t, ptoa(8100), &regiao, o, 0xfffff000u);
             double t1 = us(); shmem_sg_free_table(&t, o, 1, 1); double t2 = us(); apaga(o, m); double t3 = us(); b = buscas; double d[3] = {t1 - t0, t2 - t1, t3 - t2}; for (int i = 0; i < 3; i++) if (d[i] < melhor[i]) melhor[i] = d[i]; }
         printf("     imagem 4K, chave %d: pegar %.0f us, soltar %.0f, apagar %.0f; %ld buscas na tabela (tempos so deste ensaio)\n", m, melhor[0], melhor[1], melhor[2], b); }
     printf("%s\n", ok ? "tudo certo" : "FALHOU"); return !ok; }

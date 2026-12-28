@@ -21,6 +21,8 @@ typedef struct xg_vm_xmem *xg_vm_xmem_t;
 /* wired, physically contiguous RAM below physmask (its low zero bits give the alignment) */
 xg_vm_xmem_t xg_vm_x_alloc(unsigned long long size, unsigned long long physmask, int cache, void **kva,
     unsigned long long *pa);
+/* n wired pages in a row in the kernel's addresses only; pa[] gets the place of each */
+xg_vm_xmem_t xg_vm_x_alloc_loose(unsigned int n, void **kva, unsigned long long *pa);
 /* kernel mapping of a physical range (device memory or RAM) */
 xg_vm_xmem_t xg_vm_x_map_phys(unsigned long long pa, unsigned long long size, int cache, void **kva);
 /* kernel VA reserved by a pageable buffer mapping, filled later by xg_vm_x_map_at() */

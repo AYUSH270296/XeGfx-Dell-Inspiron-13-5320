@@ -63,6 +63,7 @@ int xg_vm_dry;			/* debug.xegfx_vm_dry: 1 = the pool is empty: zero a freed chun
 int xg_vm_kpages;		/* debug.xegfx_vm_kpages: freed single pages of kernel memory kept for the next caller (0 = none) */
 int xg_vm_keep;			/* debug.xegfx_vm_keep: MB of freed chunks kept above the pool's size (0 = none) */
 int xg_vm_stretch;		/* debug.xegfx_vm_stretch: 1 = the pages of an object in stretches (xg_stretch.h); 0 = one by one */
+int xg_vm_loose;		/* debug.xegfx_vm_loose: 1 = the pages of a chunk need not be next to each other in memory (xg_loose.h) */
 int xg_vm_guard;			/* debug.xegfx_vm_guard: 1 (set at start) = no contiguous search in the caller, earlier refill */
 
 /* ---- globals FreeBSD and LinuxKPI read directly ---- */
@@ -87,13 +88,14 @@ struct vt_device *main_vd = &xg_vm_vd;
 
 /*
  * Physical page runs. Every page the shim hands out lives in a run: one IOKit allocation (or a registered fictitious
- * range) with its struct vm_page array, so m + i is the next physical page as FreeBSD callers expect. Runs sit in a
- * pctrie keyed by physical address; PHYS_TO_VM_PAGE is a less-or-equal lookup.
+ * range) with its struct vm_page array, so m + i is the next physical page as FreeBSD callers expect (not in a loose chunk
+ * of an object: xg_loose.h). Runs sit in a pctrie keyed by physical address; PHYS_TO_VM_PAGE is a less-or-equal lookup.
  */
 #define	XG_RUN_PAGES	1	/* vm_page_alloc*: CPU access through the DMAP */
 #define	XG_RUN_KMEM	2	/* kmem_alloc_contig: also has a kernel mapping */
 #define	XG_RUN_FICT	3	/* vm_phys_fictitious_reg_range: device memory, no backing */
 #define	XG_RUN_USER	4	/* wired pages of a process (vm_fault_quick_hold_pages, X5): one, or a block (xg_hold.h) */
+#define	XG_RUN_PART	5	/* in the table for a stretch of a loose chunk, which is a PAGES run (xg_loose.h) */
 
 /* one IOKit wiring of a user range; every page run made from it holds a reference, the last one unwires the range */
 struct xg_vm_hold {
@@ -108,7 +110,11 @@ struct xg_vm_run {
 	int		kind;
 	xg_vm_xmem_t	xm;
 	char		*kva;		/* the IOKit allocation's kernel mapping */
-	struct xg_vm_hold *hold;	/* USER, one page */
+	union {
+		struct xg_vm_hold *hold;	/* USER, one page */
+		struct xg_vm_run *part;	/* PAGES: a loose chunk's stretches, else NULL */
+		struct xg_vm_run *whole;	/* PART: the chunk */
+	};
 	struct xg_vm_slab *slab;	/* USER, block: the memory this run is cut from */
 	struct xg_vm_run *pnext;	/* zeroed chunk pool list */
 	struct vm_page	pages[];
@@ -478,23 +484,36 @@ xg_vm_kept_release(struct xg_vm_pmap *p)
 	}
 }
 
+/* into the table, with xg_vm_mtx held; the caller releases what is added to *kept after it */
+static int
+xg_vm_run_enter(struct xg_vm_run *r, struct xg_vm_pmap **kept)
+{
+	struct xg_vm_run *prev = XG_VM_RUN_PCTRIE_LOOKUP_LE(&xg_vm_runs, r->pa + ptoa(r->npages) - 1);
+	struct xg_vm_pmap *p, *next;
+	int error;
+
+	if (prev != NULL && prev->pa + ptoa(prev->npages) > r->pa)
+		return (EBUSY);
+	if ((error = XG_VM_RUN_PCTRIE_INSERT(&xg_vm_runs, r)) != 0 || r->kva == NULL)
+		return (error);
+	/* memory IOKit just gave this run: a mapping kept from the page's earlier life has no user any more */
+	for (p = xg_vm_kept_take(r->pa, r->npages); p != NULL; p = next) {
+		next = p->next;
+		p->next = *kept;
+		*kept = p;
+		xg_vm_kept_over++;
+	}
+	return (0);
+}
+
 static int
 xg_vm_run_insert(struct xg_vm_run *r)
 {
 	struct xg_vm_pmap *kept = NULL;
-	struct xg_vm_run *prev;
 	int error;
 
 	mtx_lock(&xg_vm_mtx);
-	prev = XG_VM_RUN_PCTRIE_LOOKUP_LE(&xg_vm_runs, r->pa + ptoa(r->npages) - 1);
-	if (prev != NULL && prev->pa + ptoa(prev->npages) > r->pa)
-		error = EBUSY;
-	else
-		error = XG_VM_RUN_PCTRIE_INSERT(&xg_vm_runs, r);
-	/* memory IOKit just gave this run: a mapping kept from the page's earlier life has no user any more */
-	if (error == 0 && r->kva != NULL && (kept = xg_vm_kept_take(r->pa, r->npages)) != NULL)
-		for (struct xg_vm_pmap *p = kept; p != NULL; p = p->next)
-			xg_vm_kept_over++;
+	error = xg_vm_run_enter(r, &kept);
 	mtx_unlock(&xg_vm_mtx);
 	xg_vm_kept_release(kept);
 	return (error);
@@ -524,6 +543,7 @@ xg_vm_hold_put(struct xg_vm_hold *h)
 }
 
 #include "xg_hold.h"
+#include "xg_loose.h"
 
 /*
  * The user page at pa with a new wiring, NULL when there is none. A one-page run whose last wiring is gone is being
@@ -566,7 +586,10 @@ xg_vm_run_destroy_now(struct xg_vm_run *r)
 	if (r->kind == XG_RUN_PAGES && (k = xg_vm_kmap_take((vm_offset_t)r->kva, XG_KM_PAGES)) != NULL)
 		free(k, M_XGVM);
 	mtx_lock(&xg_vm_mtx);
-	XG_VM_RUN_PCTRIE_REMOVE(&xg_vm_runs, r->pa);
+	if (xg_vm_run_loose(r))
+		xg_vm_loose_remove(r, r->npages);
+	else
+		XG_VM_RUN_PCTRIE_REMOVE(&xg_vm_runs, r->pa);
 	if (r->kind == XG_RUN_USER)
 		kept = xg_vm_kept_take(r->pa, r->npages);
 	mtx_unlock(&xg_vm_mtx);
@@ -672,7 +695,7 @@ fail:
 static void
 xg_vm_page_release(vm_page_t m)
 {
-	struct xg_vm_run *r = xg_vm_run_find(m->phys_addr);
+	struct xg_vm_run *r = xg_vm_run_whole(xg_vm_run_find(m->phys_addr));
 
 	if (r == NULL)
 		panic("xegfx: vm: free of page %p (pa 0x%lx) the shim does not own", m, (u_long)m->phys_addr);
@@ -693,7 +716,7 @@ PHYS_TO_VM_PAGE(vm_paddr_t pa)
 {
 	struct xg_vm_run *r = xg_vm_run_find(pa);
 
-	return (r == NULL ? NULL : &r->pages[atop(pa - r->pa)]);
+	return (r == NULL ? NULL : xg_vm_run_page(r, pa));
 }
 
 vm_page_t
@@ -1048,12 +1071,13 @@ vm_page_unwire(vm_page_t m, uint8_t queue)
  * stay allocated in the pool instead of going back to IOKit, and a pool thread zeroes them; it also keeps at least
  * half the cap allocated and zeroed ahead. xg_vm_alloc_chunk then takes a run that is already allocated, mapped,
  * in the run table and zeroed. Only runs of the current chunk size, and only for objects with the default memory
- * attribute; a changed chunk size or a lower cap drains the pool on the thread.
+ * attribute; a changed chunk size or kind or a lower cap drains the pool on the thread.
  */
 static struct mtx xg_pool_mtx;
 static struct xg_vm_run *xg_pool_clean, *xg_pool_dirty;	/* zeroed / to zero */
 static u_long xg_pool_nclean, xg_pool_ndirty;
 static int xg_pool_mb, xg_pool_c;
+static bool xg_pool_loose;	/* the kind of its chunks (xg_loose.h) */
 static struct taskqueue *xg_pool_tq;
 static struct task xg_pool_task;
 static volatile u_int xg_pool_state;	/* 0 off, 1 starting, 2 up */
@@ -1128,7 +1152,7 @@ xg_vm_pool_put(struct xg_vm_run *r)
 	if (atomic_load_acq_int(&xg_pool_state) != 2 || r->kind != XG_RUN_PAGES || r->npages < 2)
 		return (false);
 	mtx_lock(&xg_pool_mtx);
-	if (xg_pool_mb > 0 && r->npages == (u_long)xg_pool_c && xg_pool_nclean + xg_pool_ndirty <
+	if (xg_pool_mb > 0 && r->npages == (u_long)xg_pool_c && xg_vm_run_loose(r) == xg_pool_loose && xg_pool_nclean + xg_pool_ndirty <
 	    xg_pool_cap_runs() + xg_pool_keep_runs()) {
 		r->pnext = xg_pool_dirty;
 		xg_pool_dirty = r;
@@ -1155,11 +1179,11 @@ xg_vm_pool_take(int c, vm_memattr_t ma)
 		return (NULL);
 	xt = xg_pgstat_now();
 	mtx_lock(&xg_pool_mtx);
-	if (xg_pool_mb > 0 && c == xg_pool_c) {
+	if (xg_pool_mb > 0 && c == xg_pool_c && xg_pool_loose == (atomic_load_int(&xg_vm_loose) != 0)) {
 		if ((r = xg_pool_clean) != NULL) {
 			xg_pool_clean = r->pnext;
 			xg_pool_nclean--;
-		} else if ((atomic_load_int(&xg_vm_dry) != 0 || atomic_load_int(&xg_vm_keep) != 0) &&
+		} else if ((atomic_load_int(&xg_vm_dry) != 0 || atomic_load_int(&xg_vm_keep) != 0 || xg_pool_loose) &&
 		    (r = xg_pool_dirty) != NULL) {
 			xg_pool_dirty = r->pnext;	/* 6 us to zero it here; 16 single pages cost about 190 */
 			xg_pool_ndirty--;
@@ -1181,9 +1205,10 @@ xg_vm_pool_take(int c, vm_memattr_t ma)
 	}
 	for (i = 0; i < r->npages; i++) {
 		vm_page_t m = &r->pages[i];
+		vm_paddr_t pa = m->phys_addr;
 
 		memset(m, 0, sizeof(*m));
-		xg_vm_page_init(m, r->pa + ptoa(i), VM_MEMATTR_DEFAULT);
+		xg_vm_page_init(m, pa, VM_MEMATTR_DEFAULT);
 		m->flags = PG_ZERO;
 	}
 	atomic_store_rel_long(&r->nlive, r->npages);
@@ -1222,22 +1247,47 @@ xg_vm_pool_wait(int c, vm_memattr_t ma)
 	return (NULL);
 }
 
+/* c pages in one allocation for a chunk: aligned to its size and next to each other in memory, or loose */
+static struct xg_vm_run *
+xg_vm_chunk_run(int c, bool loose)
+{
+	return (loose ? xg_vm_loose_alloc((u_long)c) : xg_vm_run_alloc((u_long)c, 0, ~(vm_paddr_t)0, ptoa(c), 0,
+	    VM_MEMATTR_DEFAULT, XG_RUN_PAGES, NULL));
+}
+
+/* a new loose chunk as xg_vm_pool_take gives one, or NULL */
+static vm_page_t
+xg_vm_loose_pages(int c, vm_memattr_t ma)
+{
+	struct xg_vm_run *r;
+
+	if (ma != VM_MEMATTR_DEFAULT || (r = xg_vm_chunk_run(c, true)) == NULL)
+		return (NULL);
+	memset(r->kva, 0, ptoa(r->npages));
+	for (u_long i = 0; i < r->npages; i++)
+		r->pages[i].flags = PG_ZERO;
+	return (&r->pages[0]);
+}
+
 static void
 xg_vm_pool_work(void *arg __unused, int pending __unused)
 {
 	for (;;) {
+		const bool loose = atomic_load_int(&xg_vm_loose) != 0;
+		bool other;
 		struct xg_vm_run *r = NULL, *drop = NULL;
 		int c = atomic_load_int(&xg_vm_chunk), make = 0;
 		unsigned long long xt;
 
 		mtx_lock(&xg_pool_mtx);
+		other = c != xg_pool_c || loose != xg_pool_loose;
 		if (xg_pool_due)
 			xg_vm_pool_looked();
 		if (xg_pool_give > 0 && xg_pool_nclean + xg_pool_ndirty <= xg_pool_cap_runs())
 			xg_pool_give = 0;	/* needed after all */
-		if (c != xg_pool_c || c < 2 || xg_pool_give > 0 ||
+		if (other || c < 2 || xg_pool_give > 0 ||
 		    xg_pool_nclean + xg_pool_ndirty > xg_pool_cap_runs() + xg_pool_keep_runs()) {
-			/* other chunk size, chunks off, over the limit or idle above the cap: drop runs until it fits */
+			/* other chunk size or kind, chunks off, over the limit or idle above the cap: drop runs until it fits */
 			if (xg_pool_give > 0)
 				xg_pool_give--;
 			if ((drop = xg_pool_clean) != NULL) {
@@ -1246,8 +1296,9 @@ xg_vm_pool_work(void *arg __unused, int pending __unused)
 			} else if ((drop = xg_pool_dirty) != NULL) {
 				xg_pool_dirty = drop->pnext;
 				xg_pool_ndirty--;
-			} else if (c != xg_pool_c) {
-				xg_pool_c = c;	/* empty: adopt the new size and look again */
+			} else if (other) {
+				xg_pool_c = c;	/* empty: adopt the new size and kind and look again */
+				xg_pool_loose = loose;
 				make = -1;
 			}
 		} else if ((r = xg_pool_dirty) != NULL) {
@@ -1268,8 +1319,7 @@ xg_vm_pool_work(void *arg __unused, int pending __unused)
 			memset(r->kva, 0, ptoa(r->npages));
 			xg_pgstat_add(XG_PG_POOL_ZERO, xt, r->npages);
 		} else if (make > 0) {
-			if ((r = xg_vm_run_alloc((u_long)make, 0, ~(vm_paddr_t)0, ptoa(make), 0, VM_MEMATTR_DEFAULT,
-			    XG_RUN_PAGES, NULL)) == NULL)
+			if ((r = xg_vm_chunk_run(make, loose)) == NULL)
 				return;	/* IOKit is short: try again at the next take */
 			memset(r->kva, 0, ptoa(r->npages));
 			xg_pgstat_add(XG_PG_POOL_NEW, xt, r->npages);
@@ -1322,6 +1372,17 @@ xg_vm_keep_set(int mb)
 	return (0);
 }
 
+int
+xg_vm_loose_set(int on)
+{
+	if (on != 0 && on != 1)
+		return (EINVAL);
+	atomic_store_rel_int(&xg_vm_loose, on);
+	if (atomic_load_acq_int(&xg_pool_state) == 2)
+		taskqueue_enqueue(xg_pool_tq, &xg_pool_task);	/* the thread changes the pool's chunks for the other kind */
+	return (0);
+}
+
 /* what the pool's size comes from: the boot size (0 = chunks off or not started), the desktop, or a size set by hand (+ 1) */
 static volatile int xg_pool_base, xg_pool_desk, xg_pool_byhand;
 
@@ -1370,7 +1431,7 @@ xg_vm_pool_hand(int mb)
 /* A/B in 0.1.3: chunk 16 + pool 64 MB cut the shmem page cost 10x during window animations */
 /* The chunks stay off with more than 48 GB of memory, until the cause is known: a laptop with 64 GB panicked in unrelated
  * parts of macOS, mostly with kernel data found zeroed, and was stable with -xegfxnochunk and with maxmem=49152 (issue 32).
- * -xegfxchunk turns them on there. */
+ * -xegfxchunk turns them on there. -xegfxvmloose too, but as loose chunks (xg_loose.h), which ask for no contiguous memory. */
 #define	XG_VM_CHUNK_TOP	(48ull << 30)
 static bool
 xg_vm_chunk_off(void)
@@ -1378,6 +1439,11 @@ xg_vm_chunk_off(void)
 	if (xg_vm_x_boot_flag("-xegfxnochunk")) {
 		printf("xegfx: vm: -xegfxnochunk: one IOKit allocation per object page, no pool\n");
 		return (true);
+	}
+	if (xg_vm_x_boot_flag("-xegfxvmloose")) {
+		(void)xg_vm_loose_set(1);
+		printf("xegfx: vm: -xegfxvmloose: the pages of a chunk come from anywhere in memory\n");
+		return (false);
 	}
 	if (xg_vm_x_memsize() <= XG_VM_CHUNK_TOP || xg_vm_x_boot_flag("-xegfxchunk"))
 		return (false);
@@ -1449,6 +1515,8 @@ xg_vm_pool_info(int *mb, unsigned long *clean, unsigned long *dirty)
  * at once: its first page goes to the caller, the others enter the object valid and unbusied, as if grabbed and
  * released. Each page is still freed on its own (the run goes when its last page does). Returns the first page (*np
  * pages in the run), or NULL to fall back to a single page; xg_vm_chunk_fill enters the others once the first is in.
+ * With debug.xegfx_vm_loose the pages are not contiguous; nothing is searched for then, so an empty pool does not mean
+ * single pages: the caller makes the chunk itself.
  */
 static vm_page_t
 xg_vm_alloc_chunk(vm_object_t object, vm_pindex_t pindex, int req, u_long *np)
@@ -1465,7 +1533,11 @@ xg_vm_alloc_chunk(vm_object_t object, vm_pindex_t pindex, int req, u_long *np)
 		return (NULL);
 	if ((m = xg_vm_pool_take(c, object->memattr)) == NULL) {
 		/* the pool thread was woken by the take above; the caller waits for it a moment, or goes on with single pages */
-		if (atomic_load_int(&xg_vm_guard) != 0 && atomic_load_acq_int(&xg_pool_state) == 2 && xg_pool_mb > 0) {
+		if (atomic_load_int(&xg_vm_loose) != 0) {
+			xt = xg_pgstat_now();
+			m = xg_vm_loose_pages(c, object->memattr);
+			xg_pgstat_add(XG_PG_CHUNK_DIRECT, xt, m == NULL ? 0 : (u_long)c);
+		} else if (atomic_load_int(&xg_vm_guard) != 0 && atomic_load_acq_int(&xg_pool_state) == 2 && xg_pool_mb > 0) {
 			if (atomic_load_int(&xg_vm_dry) != 0)
 				m = xg_vm_pool_wait(c, object->memattr);
 		} else {
@@ -2385,6 +2457,8 @@ pmap_kextract(vm_offset_t va)
 		found = true;
 		if (k->kind == XG_KM_KVA)
 			pa = k->pas[atop(va - k->kva)] != 0 ? k->pas[atop(va - k->kva)] + (va & PAGE_MASK) : 0;
+		else if (k->kind == XG_KM_PAGES && xg_vm_run_loose(k->run))
+			pa = k->run->pages[atop(va - k->kva)].phys_addr + (va & PAGE_MASK);
 		else
 			pa = k->pa + (va - k->kva);
 	}

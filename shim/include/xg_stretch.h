@@ -23,9 +23,9 @@ xg_vm_wire_stretch(vm_object_t object, vm_page_t m, vm_pindex_t pindex, u_long m
 	struct xg_vm_run *r;
 	u_long i, n;
 
-	if (max < 2 || (r = xg_vm_run_find(m->phys_addr)) == NULL || r->kind != XG_RUN_PAGES)
+	if (max < 2 || (r = xg_vm_run_find(m->phys_addr)) == NULL || (r->kind != XG_RUN_PAGES && r->kind != XG_RUN_PART))
 		return (1);
-	n = MIN(max, r->npages - (u_long)(m - r->pages));
+	n = MIN(max, r->npages - atop(m->phys_addr - r->pa));
 	for (i = 1; i < n; i++) {
 		vm_page_t p = m + i;
 
@@ -66,8 +66,8 @@ xg_vm_put_stretch(vm_paddr_t pa, u_long max, int dirty, int accessed)
 
 	if (r == NULL)
 		panic("xegfx: vm: pages at 0x%lx given back, which the shim does not own", (u_long)pa);
-	m = &r->pages[atop(pa - r->pa)];
-	n = r->kind != XG_RUN_PAGES || max < 2 ? 1 : MIN(max, r->npages - (u_long)(m - r->pages));
+	m = xg_vm_run_page(r, pa);
+	n = (r->kind != XG_RUN_PAGES && r->kind != XG_RUN_PART) || max < 2 ? 1 : MIN(max, r->npages - atop(pa - r->pa));
 	for (i = 0; i < n; i++, m++) {
 		if (dirty)
 			vm_page_dirty(m);
@@ -103,7 +103,7 @@ xg_vm_freed_add(struct xg_vm_freed *f, vm_page_t m)
 {
 	if (f->r == NULL || m < f->lo || m >= f->hi) {
 		xg_vm_freed_flush(f);
-		if ((f->r = xg_vm_run_find(m->phys_addr)) == NULL)
+		if ((f->r = xg_vm_run_whole(xg_vm_run_find(m->phys_addr))) == NULL)
 			panic("xegfx: vm: free of page %p (pa 0x%lx) the shim does not own", m, (u_long)m->phys_addr);
 		f->lo = f->r->pages;
 		f->hi = f->lo + f->r->npages;

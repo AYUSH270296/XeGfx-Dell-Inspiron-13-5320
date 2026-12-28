@@ -15,5 +15,5 @@ mut "a freed block handed out with its old data" 's/if \(dirty\) \{\n\t\tmemset[
 mut "the freed block stays in the list" 's/xg_pool_dirty = r->pnext;\t[^\n]*\n/;\n/'
 mut "waits for ever" 's/while \(xg_pgstat_now\(\) - t0 < XG_VM_DRY_NS\)/while (1)/'
 mut "waits again at once after giving up" 's/__atomic_store_n\(&xg_pool_rest[^\n]*\n//'
-mut "does it with the switch off" 's/\(atomic_load_int\(&xg_vm_dry\) != 0 \|\| atomic_load_int\(&xg_vm_keep\) != 0\) &&//'
+mut "does it with the switch off" 's/\(atomic_load_int\(&xg_vm_dry\) != 0 \|\| atomic_load_int\(&xg_vm_keep\) != 0 \|\| xg_pool_loose\) &&//'
 echo "ok: $n mistakes put in on purpose, all caught"

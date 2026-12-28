@@ -87,6 +87,37 @@ xg_vm_x_alloc(unsigned long long size, unsigned long long physmask, int cache, v
 	return xg_vm_xnew(bmd, nullptr);
 }
 
+/*
+ * The same call without kIOMemoryPhysicallyContiguous and with no alignment above a page: IOKit then uses
+ * kernel_memory_allocate, as it does for a buffer of one page, and not kmem_alloc_contig.
+ */
+extern "C" xg_vm_xmem_t
+xg_vm_x_alloc_loose(unsigned int n, void **kva, unsigned long long *pa)
+{
+	const IOByteCount size = ptoa_64(n);
+	IOBufferMemoryDescriptor *bmd;
+
+	bmd = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, kIODirectionInOut | kIOMemoryMapperNone, size,
+	    ~(mach_vm_address_t)PAGE_MASK);
+	if (bmd == nullptr)
+		return nullptr;
+	for (IOByteCount o = 0; o < size;) {
+		IOByteCount len = 0;
+		addr64_t p = bmd->getPhysicalSegment(o, &len, kIOMemoryMapperNone);
+
+		if (p == 0 || (p & PAGE_MASK) != 0 || len < PAGE_SIZE || (len & PAGE_MASK) != 0) {
+			IOLog("XeGfx: vm: loose buffer of %u pages: 0x%llx, %llu bytes at %llu\n", n, p, (unsigned long long)len,
+			    (unsigned long long)o);
+			bmd->release();
+			return nullptr;
+		}
+		for (; len != 0 && o < size; len -= PAGE_SIZE, o += PAGE_SIZE, p += PAGE_SIZE)
+			pa[o / PAGE_SIZE] = p;
+	}
+	*kva = bmd->getBytesNoCopy();
+	return xg_vm_xnew(bmd, nullptr);
+}
+
 extern "C" xg_vm_xmem_t
 xg_vm_x_map_phys(unsigned long long pa, unsigned long long size, int cache, void **kva)
 {

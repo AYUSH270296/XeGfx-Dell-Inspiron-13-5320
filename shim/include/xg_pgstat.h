@@ -81,6 +81,10 @@ extern int xg_vm_stretch;
 /* the kernel's own mappings of pages the shim did not allocate (xg_vm_phys_to_kva): now, made, given back, found over new memory, of no run */
 extern unsigned int xg_vm_kept_n;
 extern unsigned long xg_vm_kept_made, xg_vm_kept_back, xg_vm_kept_over, xg_vm_kept_other;
+/* debug.xegfx_vm_loose (off by default; -xegfxvmloose or 1 = on): the pages of a chunk from anywhere in memory (xg_loose.h) */
+extern int xg_vm_loose;
+extern unsigned long xg_vm_loose_made, xg_vm_loose_parts;
+int xg_vm_loose_set(int on);
 /* debug.xegfx_vm_dry (off by default; -xegfxvmdry or 1 = on): what a caller does when the pool has no zeroed chunk (xg_vm_pool_wait) */
 extern int xg_vm_dry;
 /* debug.xegfx_vm_kpages (256 by default; -xegfxnovmkpages = 0): freed single pages of kernel memory kept for the next caller */

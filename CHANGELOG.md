@@ -25,6 +25,10 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   Discord asks for it when a share starts, and on the G15 with 0.3.1 its log showed that error and no frame encoded. With the switch, when macOS refuses and only then, the session is made again on our H.264 or HEVC encoder;
   a size that ours does not take keeps macOS's answer. Tested outside Discord with the settings Discord uses, in 1280x720: 30 of 30 pictures, decoded and compared with the source.
   In Discord on the G15 the encoder now opens, where the same share gave the error before. Nobody was watching, and Discord encodes only for a viewer: what a viewer sees is not checked yet.
+- **Picture memory from anywhere in RAM, still 16 pages at a time. Off by default, for a test** (`-xegfxvmloose`, or `sudo sysctl debug.xegfx_vm_loose=1` until the next start;
+  [#32](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/32)). The blocks of 16 pages were asked for as one physically contiguous piece. For that macOS searches its memory and may move other pages out of the way,
+  and only with those requests did a laptop with 64 GB panic. The new blocks need no neighbouring pages, so macOS takes them from its list of free pages, as it does for a single page. With more than 48 GB of memory,
+  where the blocks are off, `-xegfxvmloose` turns them on in this form only. The GPU cannot use 64 KB pages for such a picture. Tested outside the kernel only so far; whether it avoids those panics is not known.
 - **XeGfx Setup: Simplified Chinese is complete**, by [ARMINCHEN789](https://github.com/ARMINCHEN789) ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)): the 282 texts that 0.3.1 still showed in English, mostly the Boot-args and GC6 ones.
 
 ## rodgod-rr 0.3.1 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)

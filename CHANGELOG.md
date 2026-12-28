@@ -28,8 +28,8 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **Picture memory from anywhere in RAM, still 16 pages at a time. Off by default, for a test** (`-xegfxvmloose`, or `sudo sysctl debug.xegfx_vm_loose=1` until the next start;
   [#32](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/32)). The blocks of 16 pages were asked for as one physically contiguous piece. For that macOS searches its memory and may move other pages out of the way,
   and only with those requests did a laptop with 64 GB panic. The new blocks need no neighbouring pages, so macOS takes them from its list of free pages, as it does for a single page. With more than 48 GB of memory,
-  where the blocks are off, `-xegfxvmloose` turns them on in this form only. The GPU cannot use 64 KB pages for such a picture. First run on the G15 (16 GB, 3 alternating pairs, no GPU failure): the GPU's speed in 3840x2160 is the same (within 0.3 %), four new 3840x2160 pictures
-  take 29.6 ms instead of 40.7, and one alone took longer, 6.1 ms instead of 5.4. Since then the driver looks at such a block once instead of once per piece; not measured on the laptop again yet. Whether it avoids those panics is not known.
+  where the blocks are off, `-xegfxvmloose` turns them on in this form only. The GPU cannot use 64 KB pages for such a picture. On the G15 (16 GB, 3 alternating pairs, no GPU failure): four new 3840x2160 pictures take 29.1 ms instead of 36.0, one alone takes the same 5.7 ms,
+  and a new 1920x1080 one 2.1 ms instead of 1.9. The GPU reads such a picture up to 1 % slower. Whether it avoids those panics is not known.
 - **XeGfx Setup: Simplified Chinese is complete**, by [ARMINCHEN789](https://github.com/ARMINCHEN789) ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)): the 282 texts that 0.3.1 still showed in English, mostly the Boot-args and GC6 ones.
 
 ## rodgod-rr 0.3.1 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)

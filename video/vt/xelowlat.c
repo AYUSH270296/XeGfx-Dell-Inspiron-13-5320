@@ -91,10 +91,25 @@ static int point_import(const struct mach_header_64 *mh, intptr_t slide, const c
     return n;
 }
 
+// Another copy of this library in the same process (one built by hand next to the installed one). Each would send the other's call to
+// itself, and a refused session would go round until the stack ended.
+static bool is_copy(const struct mach_header_64 *mh)
+{
+    const uint8_t *lc = (const uint8_t *)(mh + 1);
+    for (uint32_t i = 0; i < mh->ncmds; i++, lc += ((const struct load_command *)lc)->cmdsize) {
+        const struct dylib_command *d = (const struct dylib_command *)lc;
+        if (d->cmd != LC_ID_DYLIB || d->dylib.name.offset >= d->cmdsize) continue;
+        const char *id = (const char *)d + d->dylib.name.offset, *last = strrchr(id, '/');
+        return !strcmp(last ? last + 1 : id, "libnmxvt.dylib");
+    }
+    return false;
+}
+
 static void image_added(const struct mach_header *h, intptr_t slide)
 {
     const struct mach_header_64 *mh = (const struct mach_header_64 *)h;
     if (h == &__dso_handle || mh->magic != MH_MAGIC_64 || (mh->flags & MH_DYLIB_IN_CACHE)) return;   // this library, and macOS itself
+    if (is_copy(mh)) return;
     if (point_import(mh, slide, "_VTCompressionSessionCreate", (void *)create_session))
         os_log(xlog(), "xelowlat: watching low-latency encoding in %{public}s", getprogname());
 }

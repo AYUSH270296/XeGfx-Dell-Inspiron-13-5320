@@ -105,7 +105,9 @@ xg_vm_keep_auto_mb(unsigned long long mem)
 }
 struct vm_page;
 struct vm_object;
-struct vm_page *xg_vm_obj_stretch(struct vm_object *object, unsigned long pindex, unsigned long max, unsigned long *np);
+struct xg_vm_seg { struct vm_page *m; unsigned long n; };	/* n pages from m on, next to each other in memory */
+int xg_vm_obj_stretches(struct vm_object *object, unsigned long pindex, unsigned long max, unsigned long maxseg,
+    struct xg_vm_seg *seg, int nseg);
 unsigned long xg_vm_put_stretch(unsigned long pa, unsigned long max, int dirty, int accessed);
 static inline unsigned long
 xg_vm_pool_low(unsigned long cap, int guard)

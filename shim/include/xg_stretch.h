@@ -12,45 +12,48 @@
 #define _XG_STRETCH_H_
 
 /*
- * m is the object's page at pindex, already wired. Wires the pages after it that are next to it in memory, in the
- * object at the next indexes, valid and not busy, up to max pages with m; anything else ends the stretch and is left to
- * vm_page_grab_valid. The object is write locked: its pages can neither leave it nor lose their run meanwhile, and a page
- * structure of the same run that is not in this object is only read.
+ * The object's pages from pindex on, wired once each: what is left of the chunk the first one is in, up to max pages, as
+ * the stretches that are next to each other in memory, at most maxseg pages and nseg of them. Returns how many, 0 when
+ * the first page cannot be had. The pages after it are taken only when they are in the object at the next indexes, valid
+ * and not busy; anything else ends the visit and is left to vm_page_grab_valid. The object is write locked: its pages can
+ * neither leave it nor lose their run meanwhile, and a page structure of the same run that is not in this object is only
+ * read. One look at the table of runs for the whole visit, also for a loose chunk (xg_loose.h), which has several.
  */
-static u_long
-xg_vm_wire_stretch(vm_object_t object, vm_page_t m, vm_pindex_t pindex, u_long max)
+int
+xg_vm_obj_stretches(vm_object_t object, u_long pindex, u_long max, u_long maxseg, struct xg_vm_seg *seg, int nseg)
 {
 	struct xg_vm_run *r;
-	u_long i, n;
+	vm_page_t m = NULL;
+	u_long i, n = 1;
+	int s = 0;
 
-	if (max < 2 || (r = xg_vm_run_find(m->phys_addr)) == NULL || (r->kind != XG_RUN_PAGES && r->kind != XG_RUN_PART))
-		return (1);
-	n = MIN(max, r->npages - atop(m->phys_addr - r->pa));
+	VM_OBJECT_WLOCK(object);
+	if (vm_page_grab_valid(&m, object, pindex, VM_ALLOC_NORMAL | VM_ALLOC_NOBUSY | VM_ALLOC_WIRED) !=
+	    VM_PAGER_OK) {
+		VM_OBJECT_WUNLOCK(object);
+		return (0);
+	}
+	seg[0].m = m;
+	seg[0].n = 1;
+	if (max > 1 && (r = xg_vm_run_whole(xg_vm_run_find(m->phys_addr))) != NULL && r->kind == XG_RUN_PAGES)
+		n = MIN(max, r->npages - (u_long)(m - r->pages));
 	for (i = 1; i < n; i++) {
 		vm_page_t p = m + i;
 
 		if (p->object != object || p->pindex != pindex + i || !vm_page_all_valid(p) ||
 		    atomic_load_int(&p->busy_lock) != VPB_UNBUSIED)
 			break;
+		if (p->phys_addr != p[-1].phys_addr + PAGE_SIZE || seg[s].n >= maxseg) {
+			if (s + 1 >= nseg)
+				break;
+			seg[++s].m = p;
+			seg[s].n = 0;
+		}
 		xg_vm_wire(p);
+		seg[s].n++;
 	}
-	return (i);
-}
-
-/* the object's pages from pindex on, wired once each: the first of *np pages (1 to max) next to each other in memory */
-vm_page_t
-xg_vm_obj_stretch(vm_object_t object, u_long pindex, u_long max, u_long *np)
-{
-	vm_page_t m = NULL;
-
-	VM_OBJECT_WLOCK(object);
-	if (vm_page_grab_valid(&m, object, pindex, VM_ALLOC_NORMAL | VM_ALLOC_NOBUSY | VM_ALLOC_WIRED) ==
-	    VM_PAGER_OK)
-		*np = xg_vm_wire_stretch(object, m, pindex, max);
-	else
-		m = NULL;
 	VM_OBJECT_WUNLOCK(object);
-	return (m);
+	return (s + 1);
 }
 
 /*

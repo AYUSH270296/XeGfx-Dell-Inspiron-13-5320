@@ -193,7 +193,7 @@ installer), [samwu07](https://github.com/samwu07), [Fromnowon](https://github.co
 [GeekAudio](https://github.com/GeekAudio), [NullMoth Systems](https://github.com/nullmoth/nvidia-macos-driver),
 [acidanthera](https://github.com/acidanthera/WhateverGreen), b00t0x (the WhateverXe sandbox hook behind XeGfxWebKit),
 [ClaudevanAndrade](https://github.com/ClaudevanAndrade) (found why the installer left Apple kexts out, issue 5; HDMI on Tiger
-Lake, proposed in issue 11) and [rodgod-rr](https://github.com/rodgod-rr). More in the [upstream README](docs/README-WTLIntelGfx.md). Third-party code:
+Lake, proposed in issue 11), [ARMINCHEN789](https://github.com/ARMINCHEN789) (the app in Simplified Chinese) and [rodgod-rr](https://github.com/rodgod-rr). More in the [upstream README](docs/README-WTLIntelGfx.md). Third-party code:
 NullMoth (Metal plugin, accelerator and AGDC kexts), Mesa and libdrm, drm-kmod, Linux i915, FreeBSD LinuxKPI,
 metal2vulkan, Intel GuC/HuC firmware.
 

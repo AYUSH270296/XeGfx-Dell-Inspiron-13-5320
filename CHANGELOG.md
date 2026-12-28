@@ -8,6 +8,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   follow a separate timing generator, the CMTG. S3 stops it, and the driver wrote the "follow it" bit back: the link trained, but no frame was ever sent. The readings of issue 39 show the generator on before the sleep and off after it.
   When the panel comes back and the generator is off, the transcoder now runs on its own timing. Nothing changes while the generator runs, or on a laptop whose firmware does not use it.
   **Confirmed on that laptop by its owner** with 0.3.2-beta.1: the picture came back with the default settings, after a sleep of 20 s and one of 12 minutes. The hang that 0.3.1 had there after an S3 sleep did not come back in those tests; its cause is still not known.
+- **A slow refresh rate on a fast panel: the driver sleeps until the frame is shown, instead of waking the CPU every millisecond. Off by default** (`xegfxflippause=1`, or `sudo sysctl debug.xeaccel_iop_xe_flip_pause=1` until the next start).
+  A 120 Hz panel set to 90, 60 or 48 Hz draws at full speed and then pauses, more than half of the time at 60 Hz. Nearly every frame was handed over inside that pause, where the driver spun for 2 ms and then woke every millisecond, up to 15 times a frame at 60 Hz.
+  Tested on a simulated display at 120, 90, 60 and 48 Hz; not measured on a laptop yet.
 - **XeGfx Setup: Simplified Chinese is complete**, by [ARMINCHEN789](https://github.com/ARMINCHEN789) ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)): the 282 texts that 0.3.1 still showed in English, mostly the Boot-args and GC6 ones.
 
 ## rodgod-rr 0.3.1 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)

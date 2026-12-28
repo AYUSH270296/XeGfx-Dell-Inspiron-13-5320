@@ -53,4 +53,6 @@ git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-memory-unlist.patch"
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-light-barriers.patch"
 # a lista de comandos comeca em 128 KB em vez de 8; so quando o plugin liga (xegfx_anv_set_large_batches)
 git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-large-batches.patch"
+# fragmento com mais de 16 entradas e point_coord ou primitive_id derrubava o app ao criar o pipeline; point_coord ficava ligado para os pontos seguintes (oficiais 0672281a5 e 711d016b5)
+git -C "$S/xe-userland/mesa" apply "$R/package/patches/mesa-fixes-20261226.patch"
 echo FIM

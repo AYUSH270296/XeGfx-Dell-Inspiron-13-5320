@@ -11,7 +11,7 @@ in the [CHANGELOG](CHANGELOG.md): if you still see one of them, open an issue.
 | First video conversion in an app | The first time an app converts video (Discord, for one), it can stop for many seconds with several CPU cores busy ([#23](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/23)): each thread reads the same large shader. The next version reads it once. |
 | Discord's screen share | macOS refuses the low-latency encoding that Discord asks for (error -12902), and no frame is encoded. The next version has a switch that gives it our encoder, off by default: it opens in Discord on the G15, but no viewer has checked the picture yet. An app that finds the function by name at run time is not covered. |
 | 60 or 48 Hz on a 120 Hz panel | While something moves on the screen the CPU hardly rests: 2.7 W more than needed at 60 Hz. |
-| WebGL2 pages that close the browser's GPU process | A fragment shader that takes 16 or more inputs and also reads `gl_PointCoord` or the primitive's number crashes the app that uses it, and one that reads `gl_PointCoord` can spoil the colour of the points drawn after it. Reproduced on the G15; nobody has reported it. The fix is written and not merged yet. |
+| WebGL2 pages that close the browser's GPU process | A fragment shader that takes 16 or more inputs and also reads `gl_PointCoord` or the primitive's number crashes the app that uses it, and one that reads `gl_PointCoord` can spoil the colour of the points drawn after it. Reproduced on the G15; nobody has reported it. |
 
 ## Open
 

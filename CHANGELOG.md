@@ -15,7 +15,7 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   **The first login after the update is slow, once:** the shader cache is made again. On the G15 the screen stayed black for about half a minute between the login window and the desktop, and the wallpaper came later; at the next start it was under 5 s. Let it finish, do not power the laptop off.
 - **A slow refresh rate on a fast panel: the driver sleeps until the frame is shown, instead of waking the CPU every millisecond. Off by default** (`xegfxflippause=1`, or `sudo sysctl debug.xeaccel_iop_xe_flip_pause=1` until the next start).
   A 120 Hz panel set to 90, 60 or 48 Hz draws at full speed and then pauses, more than half of the time at 60 Hz. Nearly every frame was handed over inside that pause, where the driver spun for 2 ms and then woke every millisecond, up to 15 times a frame at 60 Hz.
-  Tested on a simulated display at 120, 90, 60 and 48 Hz; not measured on a laptop yet.
+  Tested on a simulated display at 120, 90, 60 and 48 Hz.
   Measured on the G15 (plugged in, a small window animating, 9 alternating pairs of 8 s per rate): 60 Hz 8.4 -> 5.7 W, 48 Hz 7.9 -> 5.0 W, less in 9 of 9 pairs at both; no clear difference at 90 and 120 Hz. No frame was lost, and frames were not later.
 - **Low-latency video encoding on the Intel GPU, for Discord's screen share. Off by default** (`1073741824` in the second number of `xe-live`: `echo "1981833728 1139048449" | sudo tee /Library/GPUBundles/nvmtl-xe/xe-live`
   gives the defaults plus this one; an app sees it when it starts again). An app that asks VideoToolbox for low-latency rate control got error -12902 and no encoder: macOS looks for Apple's own video hardware by name before it asks any other.

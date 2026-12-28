@@ -12,7 +12,7 @@
 
 ## 需要准备什么
 
-- macOS 26（在 26.7.3 / 25G342 上编译和测试；用户还报告 26.7.4 / 25G429 与 26.7.5 / 25G450 可用），以及 Tiger Lake 及以后的 Intel 核显。本版本测试机是 Dell G15 5530（`8086:a78b`）；更早的一个版本也在 Alder Lake 笔记本（`8086:46a8`）上工作正常。
+- macOS 26（在 26.7.3 / 25G342 上编译；在 26.7.3 和 26.7.5 / 25G450 上测试；用户还报告 26.7.4 / 25G429 可用），以及 Tiger Lake 及以后的 Intel 核显。本版本测试机是 Dell G15 5530（`8086:a78b`）；更早的一个版本也在 Alder Lake 笔记本（`8086:46a8`）上工作正常。
 - 固件：从 0.1.5 起，kext 已自带 Tiger Lake 到 Arrow Lake 各代的 GuC，无需额外添加。
 - 让 AMFI 接受二进制文件的方法。它们是 ad hoc 签名的，在 AMFI 完全开启时 Metal 插件不会加载，屏幕可能一直黑着。XeGfx Setup 可以用你 Mac 上生成的密钥给它们签名，从而保持 AMFI 开启：见 [APP.md](APP.md#run-the-driver-with-amfi-on)。SIP 中也必须允许加载第三方 kext。本指南不会替你改动这两项。
 - `/Library/Extensions` 中至少已有一个第三方 kext：安装脚本会与现有的辅助内核集合（auxiliary kernel collection）比对，一个都没有就会中止。

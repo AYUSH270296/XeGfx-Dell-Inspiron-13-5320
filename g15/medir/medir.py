@@ -18,7 +18,8 @@ As regras (iguais em todo teste):
     nao vale, e o par e refeito no fim (ate 3 pares a mais). Tudo isso sem olhar os watts.
   - So ha diferenca se o intervalo de 95% nao passa pelo zero, os pares concordam e a conta SEM cortar nada (pelas medianas) da o mesmo lado.
   - O intervalo vale para aquela medida. De uma medida para outra o ganho ainda muda (60 Hz em 29/12: -2,4 e -3,0 W): ganho menor que uns 0,6 W
-    pede uma segunda medida, e so vale se as duas derem o mesmo lado.
+    pede uma segunda medida, e so vale se as duas derem o mesmo lado. Naquele dia o receptor do mouse e um relogio carregando estavam no USB so na
+    primeira: solte do USB o que puder. O que estava ligado fica gravado, e o medidor avisa se mudou no meio.
 Feche o Claude e nao use o Mac. Ctrl+C para, e tudo volta ao que era. ENSAIO=1: nao muda chave, nao pede senha, nao espera a calma."""
 import argparse, atexit, ctypes, itertools, os, re, signal, subprocess, sys, threading, time
 from statistics import mean, median, stdev
@@ -162,6 +163,9 @@ def parcelas(a, b, seg, grupo, apps):
         elif g == grupo or any(x.lower() in nome.lower() for x in apps): teste += d
         else: f[curto] = f.get(curto, 0) + d
     return ws, teste, sum(f.values()), '; '.join(f'{x.replace(";", ",")} {v:.1f}' for x, v in sorted(f.items(), key=lambda i: -i[1])[:5] if v >= .3)
+def nomes_usb(t):      # so os nomes: numero de serie nao entra no arquivo
+    return ', '.join(sorted(m[1].strip() for m in re.finditer(r'\+-o (.+?)@[0-9a-f]+', t) if not re.match(r'(Apple\w*)?(XHCI|EHCI|.*Root Hub)', m[1]))) or 'nada'
+def usb(): return nomes_usb(roda('ioreg', '-p', 'IOUSB', '-w0').stdout)
 def bateria():
     t = roda('ioreg', '-r', '-c', 'AppleSmartBattery', '-w0', '-d1').stdout; g = lambda c: (re.search(r'"%s" = (\S+)' % c, t) or [0, ''])[1]
     if g('ExternalConnected') != 'No': return None, 'tomada'
@@ -230,10 +234,11 @@ class Medida:
         os.makedirs(f'{RAIZ}/out/medir', exist_ok=True); base = f'{RAIZ}/out/medir/{o.nome}-{time.strftime("%y%m%d-%H%M%S")}'; s.tsv = open(base + '.tsv', 'w', encoding='utf-8'); s.txt = open(base + '.txt', 'w', encoding='utf-8')
         open(MARCA, 'w').close(); atexit.register(lambda: os.path.exists(MARCA) and os.unlink(MARCA)); subprocess.Popen(['caffeinate', '-dims', '-w', str(os.getpid())])
         versao = (open('/Library/XeGfx-G15/VERSAO').read().strip() if os.path.exists('/Library/XeGfx-G15/VERSAO') else '?'); durou = len(taxas) * ((2 if ab else 1) * nb * (BLOCO + 1) * (SEG + .4) / 60 + .7)
-        cab = dict(nome=o.nome, nota=o.nota or '', a=s.lados[0], b=s.lados[1], minutos=o.min, versao=versao, macos=roda('sw_vers', '-productVersion').stdout.strip(), carga=o.carga or '')
+        cab = dict(nome=o.nome, nota=o.nota or '', a=s.lados[0], b=s.lados[1], minutos=o.min, versao=versao, macos=roda('sw_vers', '-productVersion').stdout.strip(), carga=o.carga or '', usb=usb()); s.usb = {cab['usb']}
         for c, v in cab.items(): s.tsv.write(f'# {c}={v}\n')
         s.tsv.write('\t'.join(COL) + '\n'); s.diz(f'{o.nome}{": " + o.nota if o.nota else ""} | driver {versao}, macOS {cab["macos"]}, {bateria()[1]}, tela em {n(s.tela() or 0, 0)} Hz')
         s.diz(f'{n(o.min, 1)} min por {"lado" if ab else "taxa"}, uma leitura a cada {SEG} s; ~{durou:.0f} min depois que o Mac se acalmar, ou mais se ele trabalhar noutra coisa' + (' | ENSAIO: curto demais para decidir' if curto else ''))
+        s.diz(f'no USB: {cab["usb"]} (solte o que puder: mouse, pendrive, relogio carregando)')
         s.calma()
         for hz in taxas:
             if hz != s.tela():
@@ -243,7 +248,7 @@ class Medida:
             i = 0; alvo = nb
             while i < alvo:
                 for j, l in enumerate(('AB' if i % 2 == 0 else 'BA') if ab else '-'):
-                    b = 2 * i + j if ab else i
+                    b = 2 * i + j if ab else i; s.usb.add(usb())
                     if ab:
                         if not s.ensaio: roda('sudo', '-n', '-v')
                         if not s.poe(s.val['AB'.index(l)]): sys.exit(f'PAREI: {s.nome} nao mudou')
@@ -257,7 +262,9 @@ class Medida:
                     m = [a for a in s.am if a['hz'] == hz]; q = {c: v for c, v in corta(m).items() if v != 'valor'}
                     if len(pares(m, 'W', q)) < nb: alvo += 1
             print(); s.solta()
-        s.fim(); s.diz('\n'.join(conta(s.am, s.lados, curto))); s.diz(f'falhas da GPU: {sum(a["falhas"] for a in s.am):.0f} | gravado em {os.path.relpath(base, RAIZ)}.txt e .tsv')
+        s.usb.add(usb()); s.fim()
+        if len(s.usb) > 1: s.diz('AVISO: o USB mudou no meio da medida: ' + ' | '.join(sorted(s.usb)))
+        s.diz('\n'.join(conta(s.am, s.lados, curto))); s.diz(f'falhas da GPU: {sum(a["falhas"] for a in s.am):.0f} | gravado em {os.path.relpath(base, RAIZ)}.txt e .tsv')
     def solta(s):
         if s.carga: s.carga.para(); s.carga = None
         if s.taxa: s.taxa.stdin.close(); s.taxa.wait(); s.taxa = None; time.sleep(1)
@@ -278,6 +285,7 @@ def main():
     if o.modo == 'compara':
         if len(o.alvo) != 2: sys.exit('compara antes.tsv depois.tsv')
         (ca, a), (cb, b) = (le(x) for x in o.alvo); print(f'A = {ca.get("nota") or ca.get("versao")}, B = {cb.get("nota") or cb.get("versao")} (medidas separadas: o que muda de uma partida para outra entra junto)')
+        if ca.get('usb') != cb.get('usb'): print(f'AVISO: o USB nao era o mesmo. A: {ca.get("usb", "nao gravado")} | B: {cb.get("usb", "nao gravado")}')
         for k, nome, d in MOSTRA:
             x, y = (list(blocos(z, k, corta(z)).values()) for z in (a, b))
             if len(x) < 5 or len(y) < 5 or not (mean(x) or mean(y)): continue

@@ -54,5 +54,6 @@ for a in am: f.write('\t'.join(a[c] if c in M.TXT else f'{a[c]:.6f}' for c in M.
 f.close(); c, bm = M.le(f.name); os.unlink(f.name); x, y = res(am), res(bm); ok(c['b'] == 'y' and abs(x['m'] - y['m']) < 1e-4 and bm[1]['num'] == {'ms': [12.5, 13.5]}, 'the recorded file gives the same result')
 a = {'1': (5, 1.0, '/x/WindowServer'), '2': (9, 2.0, '/x/mds'), '3': (7, 1.0, '/x/teste')}; b = {'1': (5, 2.0, '/x/WindowServer'), '2': (9, 2.5, '/x/mds'), '3': (7, 1.5, '/x/teste'), '4': (8, .25, '/A b/Safari'), '5': (os.getpgrp(), 9.0, 'ps')}
 ok(M.parcelas(a, b, 5, 7, ['safari']) == (20.0, 15.0, 10.0, 'mds 10.0'), 'each program goes to its place: WindowServer, the test, the background, not this meter')
+ok(M.nomes_usb('+-o Root  <a>\n  +-o XHCI@14000000  <b>\n    +-o USB Receiver@14a00000  <c>\n    +-o AW-ELC@14700000  <d>\n') == 'AW-ELC, USB Receiver' and M.nomes_usb('+-o Root\n') == 'nada', 'the USB devices are listed by name')
 print('failures:', erros); sys.exit(bool(erros))
 P

@@ -1001,9 +1001,10 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         // with every pipe off the DMC can take the display to DC5/DC6 (i915 keeps DC6 allowed with the display off);
         // without it the halt stayed in PC8 (18/12, sleep with the panel off and DC0)
         if (fPower & XIFB_PW_DC) dcSet(fPower & XIFB_PW_DC6 ? 2 : 1);
-        XIFBLOG("panel: off in %u ms (pp %08x ddi %08x func %08x pll%u %08x, dpcd bw %02x lanes %02x rate %02x set %02x %02x %02x %02x)",
+        XIFBLOG("panel: off in %u ms (pp %08x ddi %08x func %08x pll%u %08x, dpcd bw %02x lanes %02x rate %02x set %02x %02x %02x %02x "
+                "spread %02x coding %02x max lanes %02x wait %02x)",
                 fPanelDownMs, s.pp, s.ddi, s.func, s.dpll, s.pll, fPnlDpcd[0], fPnlDpcd[1], fPnlDpcd[4], fPnlDpcd[5], fPnlDpcd[6],
-                fPnlDpcd[7], fPnlDpcd[8]);
+                fPnlDpcd[7], fPnlDpcd[8], fPnlDpcd[2], fPnlDpcd[3], fPnlDpcd[9], fPnlDpcd[10]);
         return true;
     }
     bool lanesOk(unsigned lanes, uint8_t need) {
@@ -1101,7 +1102,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         // sink: D0, then the link settings the firmware chose
         uint8_t b = 1; xifbDpcd(0x600, &b, true); IOSleep(1);
         if (fMux.foreign && fPanelSink) { MuxAux a; fMuxFixed = xifbMuxSinkWrite(a, fMuxSink); }
-        b = fPnlDpcd[3]; xifbDpcd(0x108, &b, true);
+        b = 1; xifbDpcd(0x108, &b, true);                            // 8b/10b coding, always, as i915 does: a sink may read back 0 there
         b = fPnlDpcd[2]; xifbDpcd(0x107, &b, true);
         if (fPnlDpcd[4] || !fPnlDpcd[0]) { b = fPnlDpcd[4]; xifbDpcd(0x115, &b, true); } else { b = fPnlDpcd[0]; xifbDpcd(0x100, &b, true); }
         b = fPnlDpcd[1]; xifbDpcd(0x101, &b, true);
@@ -2491,7 +2492,8 @@ public:
     IOReturn getAttribute(IOSelect attr, uintptr_t *value) override {
         if (attr == kIOHardwareCursorAttribute) { if (value) *value = fCurWanted; return kIOReturnSuccess; }
         if (fBlPeriod && attr == XIFB_ATTR_BKSV && value) {
-            *value = blLevel(blNow());
+            // with the screen dark (a sleep, the end of a shutdown) the level that comes back with it, not the 0 of the moment
+            *value = blLevel(fBlDark ? fBlSaved[2] : fPanelOff ? fPnl.blduty : blNow());
             return kIOReturnSuccess;
         }
         return IONDRVFramebuffer::getAttribute(attr, value);

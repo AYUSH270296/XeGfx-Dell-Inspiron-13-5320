@@ -55,5 +55,26 @@ f.close(); c, bm = M.le(f.name); os.unlink(f.name); x, y = res(am), res(bm); ok(
 a = {'1': (5, 1.0, '/x/WindowServer'), '2': (9, 2.0, '/x/mds'), '3': (7, 1.0, '/x/teste')}; b = {'1': (5, 2.0, '/x/WindowServer'), '2': (9, 2.5, '/x/mds'), '3': (7, 1.5, '/x/teste'), '4': (8, .25, '/A b/Safari'), '5': (os.getpgrp(), 9.0, 'ps')}
 ok(M.parcelas(a, b, 5, 7, ['safari']) == (20.0, 15.0, 10.0, 'mds 10.0'), 'each program goes to its place: WindowServer, the test, the background, not this meter')
 ok(M.nomes_usb('+-o Root  <a>\n  +-o XHCI@14000000  <b>\n    +-o USB Receiver@14a00000  <c>\n    +-o AW-ELC@14700000  <d>\n') == 'AW-ELC, USB Receiver' and M.nomes_usb('+-o Root\n') == 'nada', 'the USB devices are listed by name')
+q = lambda *a: M.assentar(*a)[0]
+ok((q(60, None), q(700, None), q(900, 60), q(120, 30), q(5000, 4000)) == (540, 0, 120, 480, 0), 'just started: waits for 10 minutes of uptime; just woken: 3 minutes; otherwise not at all')
+class Rel:      # a pretended clock: the wait runs whole without waiting
+    t = 1000.0
+    def time(s): return s.t
+    def sleep(s, x): s.t += x
+def espera(ligado, fundo, escondido=lambda t: 0):
+    k = Rel(); ini = k.t; M.time = k; M.ha = lambda nome: (ligado + k.t - ini) if 'boot' in nome else None; txt = []; M.processos = lambda: {}
+    M.roda = lambda *a, **b: None; ut = [0.0, k.t]
+    M.parcelas = lambda *a: (0.0, 0.0, fundo(k.t - ini), 'mds 50.0')
+    def total(): ut[0] += (k.t - ut[1]) * (fundo(k.t - ini) + escondido(k.t - ini)) / 100; ut[1] = k.t; return ut[0]
+    M.uso_total = total; m = M.Medida.__new__(M.Medida); m.ensaio = False; m.antes = None; m.apps = []; m.diz = txt.append
+    so = sys.stdout; sys.stdout = io.StringIO()
+    try: m.calma()
+    finally: sys.stdout = so
+    return k.t - ini, ' '.join(txt)
+t, x = espera(9000, lambda t: 3); ok(t == 30 and 'calmo' in x, 'a quiet Mac that has been on for hours: 30 s and it starts')
+t, x = espera(60, lambda t: 3); ok(595 <= t <= 605 and 'ligou ha 1 min' in x, 'one minute after the start: waits until 10 minutes, then a quiet minute')
+t, x = espera(60, lambda t: 80 if t < 700 else 3); ok(755 <= t <= 770 and 'calmo' in x, 'still indexing at 10 minutes: waits until it stops')
+t, x = espera(9000, lambda t: 80 if t % 20 < 5 else 3); ok(t == 240 and 'AVISO' in x, 'never quiet: says so after 4 minutes and goes on')
+t, x = espera(9000, lambda t: 3, lambda t: 60 if t < 100 else 0); ok(125 <= t <= 140, 'programs that come and go count as work too')
 print('failures:', erros); sys.exit(bool(erros))
 P

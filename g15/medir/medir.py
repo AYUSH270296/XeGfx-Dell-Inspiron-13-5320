@@ -5,6 +5,7 @@
   python3 g15/medir/medir.py ab --chave debug.x=0,1 --carga 'programa' [--numero 'nome=regex']
   python3 g15/medir/medir.py ab --bits 805306368 --carga 'programa'     os mesmos bits do xe-live, sem e com
   python3 g15/medir/medir.py uso [--app Safari,WebKit] [--nota texto]    um estado so (a bateria, um video, uma versao)
+  python3 g15/medir/medir.py uso parado janela       as duas cenas fixas de cada versao: tela parada e uma janelinha animando (~13 min)
   python3 g15/medir/medir.py compara antes.tsv depois.tsv                dois "uso" de partidas ou versoes diferentes
   python3 g15/medir/medir.py conta arquivo.tsv                           refaz a conta de uma medida gravada
 
@@ -20,6 +21,8 @@ As regras (iguais em todo teste):
   - O intervalo vale para aquela medida. De uma medida para outra o ganho ainda muda (60 Hz em 29/12: -2,4 e -3,0 W): ganho menor que uns 0,6 W
     pede uma segunda medida, e so vale se as duas derem o mesmo lado. Naquele dia o receptor do mouse e um relogio carregando estavam no USB so na
     primeira: solte do USB o que puder. O que estava ligado fica gravado, e o medidor avisa se mudou no meio.
+  - Antes de medir, espera o Mac assentar: ate completar 10 min de ligado ou 3 min de acordado, e depois 30 s seguidos de programas de fundo
+    quietos (1 min seguido se ele acabou de ligar). Pode rodar logo depois de reiniciar: ele percebe e aguarda.
 Feche o Claude e nao use o Mac. Ctrl+C para, e tudo volta ao que era. ENSAIO=1: nao muda chave, nao pede senha, nao espera a calma."""
 import argparse, atexit, ctypes, itertools, os, re, signal, subprocess, sys, threading, time
 from statistics import mean, median, stdev
@@ -29,6 +32,7 @@ SEG, BLOCO, MINIMO, EXTRA = 5, 6, 5.0, 3          # segundos por leitura, leitur
 RECEITAS = {'60hz': dict(chave='debug.xeaccel_iop_xe_flip_pause=0,1', carga='out/quadros {fps} 100000', diz='a espera da troca de quadro com a tela a 60 Hz'),
             'relogio': dict(chave='debug.xeaccel_boost=0,1', carga='CENA=texto out/zoom-passos 1', diz='o relogio que sobe quando a animacao atrasa'),
             'esperas': dict(bits=805306368, carga='out/tela-cheia nativa 2; out/janelas 1', numero=['maior buraco ms=maior (\\d+) ms', 'buracos > 25 ms=buracos > 25 ms: (\\d+)'], diz='as duas esperas do xe-live')}
+CENAS = {'parado': '', 'janela': 'out/quadros {fps} 100000'}      # as mesmas em toda versao, para o "compara"
 COL = 't hz lado bloco vale W nucleos uhd C2 C6 C8 C10 ws teste outros total quadros mhz bateria tela fonte falhas fundo nums'.split()
 TXT = {'lado', 'fonte', 'fundo', 'nums'}
 MOSTRA = [('W', 'W do processador', 2), ('nucleos', 'W dos nucleos', 2), ('uhd', 'W da UHD', 2), ('bateria', 'W da bateria', 2), ('ws', 'WindowServer %', 1), ('teste', 'programa do teste %', 1),
@@ -141,6 +145,16 @@ def sysctl(nome, tipo=int):
     return int.from_bytes(b.raw[:t.value], sys.byteorder, signed=t.value == 4) if tipo is int else b.raw[:t.value].split(b'\0')[0].decode('utf-8', 'replace')
 def uso_total():      # segundos de processador de tudo, com o nucleo do macOS
     b = (ctypes.c_uint32 * 4)(); q = ctypes.c_uint32(4); libc.host_statistics(libc.mach_host_self(), 3, b, ctypes.byref(q)); return (b[0] + b[1] + b[3]) / 100
+def ha(nome):      # segundos desde kern.boottime ou kern.waketime (None: ainda nao dormiu)
+    b = ctypes.create_string_buffer(16); t = ctypes.c_size_t(16)
+    if libc.sysctlbyname(nome.encode(), b, ctypes.byref(t), None, 0): return None
+    s = int.from_bytes(b.raw[:8], sys.byteorder); return max(0.0, time.time() - s) if s else None
+LIGOU, ACORDOU, QUIETO = 600, 180, 8      # segundos para assentar depois de ligar e de acordar; % de um nucleo que ainda e calma
+def assentar(ligado, acordado):
+    """(segundos que faltam, motivo, leituras calmas seguidas de 5 s, maximo de leituras depois disso)"""
+    f = [(LIGOU - ligado, f'o Mac ligou ha {ligado / 60:.0f} min', 12, 180)] if ligado is not None else []
+    if acordado is not None and (ligado is None or acordado < ligado): f.append((ACORDOU - acordado, f'o Mac acordou ha {acordado / 60:.0f} min', 6, 72))
+    f = [x for x in f if x[0] > 0]; return max(f) if f else (0, '', 6, 48)
 AMB = dict(os.environ, LC_ALL='C')
 def roda(*a, **k): return subprocess.run(a, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, env=AMB, **k)
 def processos():
@@ -217,13 +231,18 @@ class Medida:
         s.falhas = fa; s.am.append(a); s.tsv.write('\t'.join(a[x] if x in TXT else '' if a[x] is None else f'{a[x]:.3f}'.rstrip('0').rstrip('.') for x in COL) + '\n'); s.tsv.flush(); return a
     def calma(s):
         if s.ensaio: return
-        print('esperando o Mac se acalmar (feche o Claude e solte o mouse)...', flush=True); ok = 0
-        for i in range(48):
+        falta_s, motivo, seguidas, maximo = assentar(ha('kern.boottime'), ha('kern.waketime')); fim = time.time() + falta_s
+        if falta_s: s.diz(f'{motivo}: espero mais {n(falta_s / 60, 1)} min para ele assentar (pode deixar, a medida comeca sozinha)')
+        while time.time() < fim:
             if s.antes: roda('sudo', '-n', '-v')
-            a = processos(); time.sleep(5); o, f = parcelas(a, processos(), 5, -1, s.apps)[2:]; ok = ok + 1 if o < 8 else 0
-            if ok == 3: s.diz(f'Mac calmo: programas de fundo em {n(o, 1)}% de um nucleo'); return
-            if i % 6 == 5: print(f'   ainda em {n(o, 0)}%: {f}', flush=True)
-        s.diz(f'AVISO: o Mac nao se acalmou em 4 min (programas de fundo em {n(o, 0)}%: {f}); as leituras ruins saem da conta')
+            print(f'\r   faltam {(fim - time.time()) / 60:.1f} min  ', end='', flush=True); time.sleep(min(10, max(.1, fim - time.time())))
+        print(('\r' if falta_s else '') + 'esperando os programas de fundo pararem (feche o Claude e solte o mouse)...', flush=True); ok = 0
+        for i in range(maximo):
+            if s.antes: roda('sudo', '-n', '-v')
+            a, c = processos(), uso_total(); time.sleep(5); w, t, o, f = parcelas(a, processos(), 5, -1, s.apps); e = max(0, 20 * (uso_total() - c) - w - t - o); ok = ok + 1 if o < QUIETO and e < 2 * QUIETO else 0
+            if ok == seguidas: s.diz(f'Mac calmo ha {5 * seguidas} s: programas de fundo em {n(o, 1)}% de um nucleo'); return
+            if i % 6 == 5 and not ok: print(f'   ainda em {n(o + e, 0)}%: {f}', flush=True)
+        s.diz(f'AVISO: o Mac nao se acalmou em {maximo // 12} min (programas de fundo em {n(o, 0)}%: {f}); as leituras ruins saem da conta')
     def diz(s, t): print(t, flush=True); s.txt.write(t + '\n'); s.txt.flush()
     def roda(s):
         o = s.o; nb = max(1, round(o.min * 60 / SEG / BLOCO)); curto = o.min < MINIMO; ab = s.antes is not None; taxas = [float(x) for x in o.hz.split(',')] if o.hz else [s.tela() or 0]
@@ -293,6 +312,7 @@ def main():
             print(f'   {nome:<22} A {n(mean(x), d):>7}  B {n(mean(y), d):>7}   B-A {n(m, d, True)}, 95%: {n(m - e, d, True)} a {n(m + e, d, True)}   ' + (('B MENOR' if m < 0 else 'B MAIOR') if abs(m) > e else 'sem diferenca clara'))
         return
     o.nome = 'uso'
+    if o.modo == 'uso' and [x for x in o.alvo if x not in CENAS]: sys.exit(f'cenas: {", ".join(CENAS)}')
     if o.modo == 'ab':
         o.nome = o.alvo[0] if o.alvo else (o.chave or 'xe-live').partition('=')[0].rsplit('.', 1)[-1]
         if o.alvo:
@@ -300,8 +320,12 @@ def main():
             for k, v in RECEITAS[o.nome].items():
                 if k != 'diz' and not getattr(o, k): setattr(o, k, v)
         if not (o.chave or o.bits): sys.exit('diga a receita, --chave ou --bits')
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)); signal.signal(signal.SIGHUP, lambda *_: sys.exit(129)); m = Medida(o)
-    try: m.roda()
-    except KeyboardInterrupt: print('\nparado')
-    finally: m.fim()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)); signal.signal(signal.SIGHUP, lambda *_: sys.exit(129)); carga = o.carga
+    for cena in (o.alvo if o.modo == 'uso' and o.alvo else ['']):
+        if cena: o.nome, o.carga = 'uso-' + cena, CENAS[cena]
+        else: o.carga = carga
+        m = Medida(o)
+        try: m.roda()
+        except KeyboardInterrupt: print('\nparado'); break
+        finally: m.fim(); os.path.exists(MARCA) and os.unlink(MARCA)
 if __name__ == '__main__': main()

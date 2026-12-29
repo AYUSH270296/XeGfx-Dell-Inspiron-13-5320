@@ -30,7 +30,7 @@ let argList12 = "249881", argInfos: [ArgInfo] = [
     // sleep
     ArgInfo(id: "sleep", use: .sleep, args: ["-xefbsleep"], title: Loc("Permitir que o Mac durma", "Allow the Mac to sleep"),
         what: Loc("Sem ele, o driver da tela proíbe o sono. Também registra no log cada passo do sono.", "Without it the display driver forbids sleep. It also logs each step of a sleep."),
-        care: Loc("O notebook precisa saber dormir: no nosso, quem cuida disso é o S0ixStandby (Deep Idle). O sono S3 ainda não é suportado.", "The laptop itself must be able to sleep: on ours S0ixStandby does that (Deep Idle). S3 sleep is not supported yet.")),
+        care: Loc("O notebook precisa saber dormir: no nosso, quem cuida disso é o S0ixStandby (Deep Idle). O sono S3 voltou com imagem num notebook só, e ainda está em teste.", "The laptop itself must be able to sleep: on ours S0ixStandby does that (Deep Idle). S3 sleep came back with a picture on one laptop only, and is still being tested.")),
     ArgInfo(id: "pm", use: .sleep, args: ["xegfxpm="], title: Loc("GPU Intel durante o sono", "Intel GPU during sleep"),
         what: Loc("O normal é o driver desligar a GPU antes do sono e ligá-la na volta. Sem isso, em alguns notebooks a GPU não volta.", "Normally the driver takes the GPU down before a sleep and brings it up after it. Without that, the GPU does not come back on some laptops."),
         picks: [ArgPick(value: "2", text: Loc("Também em D3: funciona, sem ganho conhecido", "In D3 too: works, no known gain")), ArgPick(value: "0", text: Loc("Não desligar, como até a 0.3.0", "Leave it up, as until 0.3.0"))]),
@@ -112,6 +112,14 @@ let argList12 = "249881", argInfos: [ArgInfo] = [
     ArgInfo(id: "novmnew", use: .trouble, args: ["-xegfxnovmstretch", "-xegfxnovmkpages"], title: Loc("Memória de imagens como antes", "Picture memory as before"),
         what: Loc("As imagens novas voltam a pegar a memória página por página, como na 0.3.0. Um pouco mais lento.", "New pictures take their memory page by page again, as in 0.3.0. A little slower.")),
     ArgInfo(id: "nochunk", use: .trouble, args: ["-xegfxnochunk"], title: Loc("Sem reserva de memória", "No memory reserve"), what: Loc("A GPU pede a memória página por página. Mais lento; separa defeito de memória de defeito de desenho.", "The GPU asks for memory page by page. Slower; tells a memory fault from a drawing one.")),
+    ArgInfo(id: "vmloose", use: .trouble, args: ["-xegfxvmloose"], title: Loc("Memória em páginas espalhadas", "Memory in scattered pages"),
+        what: Loc("A GPU deixa de pedir pedaços contínuos de memória. Para Macs com mais de 48 GB, onde a reserva fica desligada e as janelas são mais lentas.",
+                  "The GPU no longer asks for contiguous pieces of memory. For Macs with more than 48 GB, where the reserve is off and windows are slower."), beta: true,
+        care: Loc("Em uso num Dell G15 com 16 GB; com 64 GB ainda está em teste.", "In use on a Dell G15 with 16 GB; still being tested with 64 GB.")),
+    ArgInfo(id: "airplay", use: .display, args: ["-xegfxairplay"], title: Loc("AirPlay com vídeo por hardware", "AirPlay with hardware video"),
+        what: Loc("O espelhamento pelo AirPlay usa o codificador da GPU Intel, em vez do processador.", "AirPlay mirroring uses the Intel GPU's encoder instead of the CPU."), beta: true),
+    ArgInfo(id: "flippause", use: .trouble, args: ["xegfxflippause=0"], title: Loc("Espera da tela como antes", "Screen wait as before"),
+        what: Loc("Abaixo de 120 Hz o driver voltou a dormir entre os quadros. Isto desfaz: tente se a animação engasga em 60 Hz.", "Below 120 Hz the driver sleeps between frames again. This undoes it: try it if animations stutter at 60 Hz.")),
     ArgInfo(id: "nobl", use: .trouble, args: ["-xeintelfbnobl"], title: Loc("Sem controle de brilho", "No brightness control"), what: Loc("O brilho fica no valor do firmware. Tente se a tela apaga ao mudar o brilho.", "The brightness stays as the firmware left it. Try it if the screen goes dark when it changes.")),
     ArgInfo(id: "fboff", use: .trouble, args: ["-xeintelfboff"], title: Loc("Tela no vídeo básico da Apple", "Display on Apple's basic video"), what: Loc("Desliga só o nosso driver da tela: sem brilho, sem troca de resolução e sem aceleração na tela.", "Turns only our display driver off: no brightness, no change of resolution and no acceleration on screen.")),
     ArgInfo(id: "xeoff", use: .trouble, args: ["-xegfxoff"], title: Loc("XeGfx desligado", "XeGfx off"), what: Loc("O driver da GPU Intel não liga. Para iniciar o Mac quando ele é a causa.", "The Intel GPU driver does not start. To start the Mac when it is the cause.")),
@@ -163,10 +171,17 @@ func argSet(_ i: ArgInfo, _ value: String?, _ list: [String]) -> [String] {
     return l }
 func argTypedGood(_ i: ArgInfo, _ v: String) -> Bool { i.typed.map { v.range(of: "^\($0.pattern)$", options: .regularExpression) != nil } ?? true }
 
-/// Choices that work against each other.
+/// A dash too many or too few. macOS reads "-name" as a switch and "name=value" as a value, so nobody sees "-xegfxboot=1" (issue 42).
+func argDashes(_ l: [String]) -> [(wrong: String, right: String)] {
+    let flags = Set(argInfos.flatMap(\.args).filter { $0.hasPrefix("-") }), ours = ["-xegfx", "-xeintelfb", "-xefb", "-nvrm", "-nvreg", "-hc"]
+    return l.compactMap { a in
+        if a.hasPrefix("-"), let e = a.firstIndex(of: "="), ours.contains(where: a.hasPrefix) { let n = String(a[..<e]); return (a, flags.contains(n) ? n : String(a.dropFirst())) }
+        return flags.contains("-" + a) ? (a, "-" + a) : nil } }
+
+/// Choices that work against each other, and arguments that nobody reads.
 func argWarnings(_ l: [String], cores: Bool = true) -> [Loc] {
     func on(_ id: String) -> Bool { argInfos.first { $0.id == id }.map { argValue($0, l) != nil } ?? false }
-    var o: [Loc] = []; let some = muxArgs.filter(l.contains)
+    var o: [Loc] = argDashes(l).map { Loc("Ninguém lê \($0.wrong): escreva \($0.right)", "Nobody reads \($0.wrong): write \($0.right)") }; let some = muxArgs.filter(l.contains)
     if on("nvoff") && (gc6On(l) || !some.isEmpty) { o.append(Loc("Com o driver da NVIDIA desligado, o GC6 e o mux não fazem nada.", "With the NVIDIA driver off, GC6 and the mux do nothing.")) }
     if !some.isEmpty && some.count < muxArgs.count { o.append(Loc("O mux está pela metade: faltam ", "The mux is half set: missing ") + Loc(muxArgs.filter { !l.contains($0) }.joined(separator: " "))) }
     if on("hcmode") && on("hcpower") { o.append(Loc("O modo por bateria e tomada manda; o modo fixo só vale até ele agir.", "The battery and AC mode wins; the fixed mode only counts until it acts.")) }

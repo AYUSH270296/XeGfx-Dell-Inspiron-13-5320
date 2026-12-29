@@ -250,6 +250,9 @@ t("args: what suits the G15", argInfos.filter { argUnfit($0, g15m) != nil }.map(
 t("args: what suits an Alder Lake-P on macOS 15", Set(argInfos.filter { argUnfit($0, adl) != nil }.map(\.id)) == Set(argInfos.filter { $0.driver == .cores || $0.use == .nvidia || $0.use == .display12 }.map(\.id)))
 t("args: one name for two displays: the one of this Mac speaks", argShown(ai("power12"), ["xeintelfbpower=1"], g15m) == "1" && argShown(ai("power13"), ["xeintelfbpower=1"], g15m) == nil && argShown(ai("power13"), ["xeintelfbpower=1"], adl) == "1" && argShown(ai("power12"), ["xeintelfbpower=1"], adl) == nil)
 t("args: every GPU of the list has a display", gpuFamilies.values.allSatisfy { displayVersion($0) != nil })
+t("args: a dash too many or too few", argDashes(["-xegfxboot=1", "xegfxvmloose", "-xefbsleep=1", "-hcmode=4"]).map(\.right) == ["xegfxboot=1", "-xegfxvmloose", "-xefbsleep", "hcmode=4"])
+t("args: every argument of ours is written right", argDashes(argInfos.flatMap(\.args) + argInfos.compactMap { i in i.name.map { $0 + (i.picks.first?.value ?? "1") } } + ["-v", "keepsyms=1", "-foo=1", "alcid=11", "igfxfw=2"]).isEmpty)
+t("args: the warning names both", argWarnings(["-xegfxboot=1"]).map(\.e) == ["Nobody reads -xegfxboot=1: write xegfxboot=1"])
 t("args: warnings", argWarnings(["hcmode=4", "hcpower=4,2"]).count == 1 && argWarnings(["-nvoff", "nvrmgc6=1"]).count == 1 && argWarnings(["xegfxmux=1"]).first?.e.contains("nvfbmuxpanel=1") == true && argWarnings(muxArgs).isEmpty && argWarnings(["hcmode=4"], cores: false).count == 1 && argWarnings(["-hcoff"]).isEmpty && argWarnings(around).isEmpty)
 t("args: words for an argument in other tabs", argText("nvrmacpibl=1")?.e.contains("mux") == true && argText("hcpower=4,2")?.e == "Mode on battery and on AC" && argText("alcid=3")?.e == "Audio layout")
 func putA(_ l: [String]) throws { try ge.applyArgs(try ge.planArgs(l)) }

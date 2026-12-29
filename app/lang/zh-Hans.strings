@@ -479,7 +479,7 @@
 "The earlier config.plist is kept beside it. The internal disk's EFI is never changed: after a good test, copy it there yourself." = "原 config.plist 会留在旁边。内置磁盘的 EFI 永不改动：测试成功后请自行拷贝过去。";
 "The kext loads and does nothing." = "kext 会加载，但不做任何事。";
 "The kext order in this EFI leaves no place for %@." = "这块 EFI 的 kext 顺序里没有 %@ 的位置。";
-"The laptop itself must be able to sleep: on ours S0ixStandby does that (Deep Idle). S3 sleep is not supported yet." = "笔记本本身必须能进入睡眠：我们的机器上由 S0ixStandby 实现（Deep Idle）。目前尚不支持 S3 睡眠。";
+"The laptop itself must be able to sleep: on ours S0ixStandby does that (Deep Idle). S3 sleep came back with a picture on one laptop only, and is still being tested." = "笔记本本身必须能进入睡眠：我们的机器上由 S0ixStandby 实现（Deep Idle）。S3 睡眠目前仅在一台笔记本上唤醒后画面正常，仍在测试中。";
 "The last start with it ended before it was confirmed: the Mac hung or went off at once. So this one came up without it." = "上次启用 GC6 的启动在确认前就结束了：Mac 卡死或立刻断电。因此本次启动时未启用它。";
 "The lowest level the slider reaches, 0 to 64 out of 255. Normally 13, or what the firmware gives." = "滑块能调到的最低档，0 到 64（满值 255）。默认 13，或取固件给出的值。";
 "The mux is half set: missing " = "mux 参数只设了一半，缺少 ";
@@ -564,3 +564,11 @@
 "three working reports, the latest with 0.3.0" = "三份成功报告，最新基于 0.3.0";
 "works on macOS %@ only" = "仅适用于 macOS %@";
 "Translated this app into Simplified Chinese." = "将本应用翻译成简体中文。";
+"Nobody reads %@: write %@" = "没有任何驱动会读取 %@：请写成 %@";
+"Memory in scattered pages" = "使用分散的内存页";
+"The GPU no longer asks for contiguous pieces of memory. For Macs with more than 48 GB, where the reserve is off and windows are slower." = "GPU 不再申请连续的内存块。适用于内存超过 48 GB 的 Mac：这类机器上预留内存是关闭的，窗口较慢。";
+"In use on a Dell G15 with 16 GB; still being tested with 64 GB." = "已在一台 16 GB 的 Dell G15 上日常使用；64 GB 仍在测试中。";
+"AirPlay with hardware video" = "AirPlay 使用硬件视频编码";
+"AirPlay mirroring uses the Intel GPU's encoder instead of the CPU." = "AirPlay 镜像改用 Intel GPU 的编码器，而不是 CPU。";
+"Screen wait as before" = "恢复以前的屏幕等待方式";
+"Below 120 Hz the driver sleeps between frames again. This undoes it: try it if animations stutter at 60 Hz." = "低于 120 Hz 时，驱动会在两帧之间重新休眠。此项撤销该改动：如果 60 Hz 下动画卡顿，可以试试。";

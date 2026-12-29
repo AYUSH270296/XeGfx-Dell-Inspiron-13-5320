@@ -30,8 +30,14 @@ func installedDriver() -> Installed {
 }
 func readVersion(_ s: String) -> Installed {
     let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-    return t.range(of: "^v[0-9]+(\\.[0-9]+)+(-[0-9]+)?$", options: .regularExpression) != nil ? .release(String(t.dropFirst())) : .build(t) }
-func isNewer(_ a: String, than b: String) -> Bool { a.compare(b, options: .numeric) == .orderedDescending }
+    return t.range(of: "^v[0-9]+(\\.[0-9]+)+(-[0-9]+|-beta\\.[0-9]+)?$", options: .regularExpression) != nil ? .release(String(t.dropFirst())) : .build(t) }
+// 0.3.2-beta.2 comes before 0.3.2, and 0.2.1-2 after 0.2.1
+func isNewer(_ a: String, than b: String) -> Bool {
+    func cut(_ v: String) -> (String, String) { let i = v.firstIndex(of: "-") ?? v.endIndex; return (String(v[..<i]), String(v[i...])) }
+    func rank(_ s: String) -> Int { s.isEmpty ? 1 : s.dropFirst().first!.isNumber ? 2 : 0 }
+    let x = cut(a), y = cut(b), n = x.0.compare(y.0, options: .numeric); if n != .orderedSame { return n == .orderedDescending }
+    return rank(x.1) != rank(y.1) ? rank(x.1) > rank(y.1) : x.1.compare(y.1, options: .numeric) == .orderedDescending
+}
 
 struct Release: Equatable { var version: String, url: URL, size: Int, sha: String }
 func parseRelease(_ d: Data) throws -> Release {

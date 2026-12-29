@@ -50,6 +50,7 @@ typedef void callout_func_t(void *); struct callout { callout_func_t *f; };
 #define callout_reset_sbt(c, s, p, fn, arg, fl) ((c)->f = (fn))
 struct xg_pgstat xg_pgstat[XG_PG_N]; unsigned long long xg_pgstat_now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 int xg_vm_chunk = 16, xg_vm_guard = 1, xg_vm_dry, xg_vm_keep, xg_vm_loose;
+struct xg_vm_run; static bool xg_tr_put(struct xg_vm_run *r) { (void)r; return false; }	/* xg_vmtrace.h has its own test */
 
 /* the memory. Every page has one owner at a time; near = how often the next free page is the neighbour of the last one */
 enum { NP = 8192, NV = 4 * NP };

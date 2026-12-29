@@ -1476,6 +1476,20 @@ xegfx_vm_loose_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *r
 }
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_vm_loose, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
     xegfx_vm_loose_sysctl, "I", "1 = the pages of a chunk come from anywhere in memory, with no contiguous search (off by default)");
+static int
+xegfx_vm_trace_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *req)
+{
+	int on = xg_vm_trace, err;
+
+	if ((err = sysctl_handle_int(oidp, &on, 0, req)) != 0 || req->newptr == USER_ADDR_NULL)
+		return err;
+	xg_td_in in(XG_TD_MUST);
+	return xg_vm_trace_set(on);
+}
+SYSCTL_PROC(_debug, OID_AUTO, xegfx_vm_trace, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0, xegfx_vm_trace_sysctl, "I",
+    "a test for issue 32: 1 = memory given back is held for 10 s and a late write to it goes to the log; 2 = make one on purpose");
+SYSCTL_ULONG(_debug, OID_AUTO, xegfx_vm_trace_bad, CTLFLAG_RD | CTLFLAG_LOCKED, &xg_vm_trace_bad, "blocks of memory written to after they were given back");
+SYSCTL_ULONG(_debug, OID_AUTO, xegfx_vm_trace_seen, CTLFLAG_RD | CTLFLAG_LOCKED, &xg_vm_trace_seen, "blocks of memory held and looked at");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_vm_guard, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_guard, 0,
     "1 = no contiguous memory search inside a frame when the pool is empty, and an earlier refill");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_hold_block, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_hold_block, 0,
@@ -1538,7 +1552,7 @@ static struct sysctl_oid *const gOids[] = {
 	&sysctl__debug_xegfx_trace,
 	&sysctl__debug_xegfx_spin,
 	&sysctl__debug_xegfx_eb,
-	&sysctl__debug_xegfx_pages, &sysctl__debug_xegfx_threads, &sysctl__debug_xegfx_vm_chunk, &sysctl__debug_xegfx_vm_pool, &sysctl__debug_xegfx_vm_loose, &sysctl__debug_xegfx_vm_guard, &sysctl__debug_xegfx_vm_dry, &sysctl__debug_xegfx_vm_keep, &sysctl__debug_xegfx_aging, &sysctl__debug_xegfx_aging_raised, &sysctl__debug_xegfx_aging_spared, &sysctl__debug_xegfx_vm_kpages, &sysctl__debug_xegfx_hold_block, &sysctl__debug_xegfx_vm_stretch,
+	&sysctl__debug_xegfx_pages, &sysctl__debug_xegfx_threads, &sysctl__debug_xegfx_vm_chunk, &sysctl__debug_xegfx_vm_pool, &sysctl__debug_xegfx_vm_loose, &sysctl__debug_xegfx_vm_trace, &sysctl__debug_xegfx_vm_trace_bad, &sysctl__debug_xegfx_vm_trace_seen, &sysctl__debug_xegfx_vm_guard, &sysctl__debug_xegfx_vm_dry, &sysctl__debug_xegfx_vm_keep, &sysctl__debug_xegfx_aging, &sysctl__debug_xegfx_aging_raised, &sysctl__debug_xegfx_aging_spared, &sysctl__debug_xegfx_vm_kpages, &sysctl__debug_xegfx_hold_block, &sysctl__debug_xegfx_vm_stretch,
 	&sysctl__debug_xegfx_pm, &sysctl__debug_xegfx_pm_test, &sysctl__debug_xegfx_pm_info, &sysctl__debug_xegfx_revive,
 	&sysctl__debug_xegfx_busy, &sysctl__debug_xegfx_freq, &sysctl__debug_xegfx_freq_min, &sysctl__debug_xegfx_freq_max, &sysctl__debug_xegfx_freq_boost,
 };

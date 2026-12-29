@@ -85,6 +85,10 @@ extern unsigned long xg_vm_kept_made, xg_vm_kept_back, xg_vm_kept_over, xg_vm_ke
 extern int xg_vm_loose;
 extern unsigned long xg_vm_loose_made, xg_vm_loose_parts;
 int xg_vm_loose_set(int on);
+/* debug.xegfx_vm_trace (off by default; -xegfxvmtrace), a test: memory given back is held for 10 s and looked at (xg_vmtrace.h) */
+extern int xg_vm_trace;
+extern unsigned long xg_vm_trace_seen, xg_vm_trace_bad, xg_vm_trace_pages;
+int xg_vm_trace_set(int on);
 /* debug.xegfx_vm_dry (off by default; -xegfxvmdry or 1 = on): what a caller does when the pool has no zeroed chunk (xg_vm_pool_wait) */
 extern int xg_vm_dry;
 /* debug.xegfx_vm_kpages (256 by default; -xegfxnovmkpages = 0): freed single pages of kernel memory kept for the next caller */

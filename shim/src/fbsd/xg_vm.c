@@ -117,6 +117,8 @@ struct xg_vm_run {
 	};
 	struct xg_vm_slab *slab;	/* USER, block: the memory this run is cut from */
 	struct xg_vm_run *pnext;	/* zeroed chunk pool list */
+	uint64_t	tr_at;		/* xg_vmtrace.h: when its last user let go */
+	bool		tr_bad;
 	struct vm_page	pages[];
 };
 
@@ -576,6 +578,7 @@ xg_vm_run_wire_user(vm_paddr_t pa, bool *dying, int *other)
 }
 
 static bool xg_vm_pool_put(struct xg_vm_run *r);
+#include "xg_vmtrace.h"
 
 static void
 xg_vm_run_destroy_now(struct xg_vm_run *r)
@@ -601,6 +604,8 @@ xg_vm_run_destroy_now(struct xg_vm_run *r)
 	}
 	if (r->kind != XG_RUN_FICT)
 		atomic_subtract_long(&xg_vm_npages, r->npages);
+	if (xg_tr_put(r))
+		return;
 	unsigned long long xt = xg_pgstat_now();
 	xg_vm_x_release(r->xm);
 	xg_pgstat_add(XG_PG_RUN_FREE, xt, r->npages);
@@ -1456,6 +1461,9 @@ xg_vm_defaults(void)
 {
 	const bool off = xg_vm_chunk_off();
 	int mb = 64;
+
+	if (xg_vm_x_boot_flag("-xegfxvmtrace"))
+		(void)xg_vm_trace_set(1);
 
 	if (xg_vm_x_boot_flag("-xegfxnoholdblock")) {
 		atomic_store_rel_int(&xg_vm_hold_block, 0);

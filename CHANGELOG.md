@@ -52,6 +52,9 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
   - WindowServer draws without CoreAnimation's generic shaders and asks the GPU's firmware for its low latency mode. Apps keep smaller tables, and barriers leave out what a draw does not need.
 - **`xe-live` is simpler.** A `0` turns off everything that makes the desktop cheaper, for a screen that looks wrong. No file, an empty one or any other first number leaves all of it on: a file from 0.3.1 still works, but its bits no longer choose one by one.
   Three choices are left in the second number, off by default: `268435456` and `536870912` (two waits for the GPU, see 0.3.1) and `1073741824` (the low-latency encoder above). About thirty bits for tests are gone, and so are `-xegfxvmdry` and `-xegfxvmkeep`, which brought nothing when measured.
+- **XeGfx Setup no longer installs the driver when AMFIPass is all there is** ([#43](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/43)). It took AMFIPass as enough, and the guide said so, but in every report with AMFIPass only the driver never came up; the laptop
+  of issue 43 works with AMFI off ([#48](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/48)). It now refuses and names the two ways: this Mac's own key, or AMFI off. A Mac where the driver already composes the screen is not refused.
+  The diagnosis also checks the signature of the installed driver, and **Send report…** tells how far the last failed start got. In the app since 0.3.2-beta.2-2.
 - **XeGfx Setup: Simplified Chinese is complete**, by [ARMINCHEN789](https://github.com/ARMINCHEN789) ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)): the 282 texts that 0.3.1 still showed in English, mostly the Boot-args and GC6 ones.
 
 ## rodgod-rr 0.3.1 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)

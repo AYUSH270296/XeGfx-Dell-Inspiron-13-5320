@@ -25,6 +25,47 @@ func machineJSON(_ d: Diagnosis) -> Data {
     return Data(redact(String(decoding: (try? e.encode(d)) ?? Data(), as: UTF8.self)).utf8)
 }
 
+/// The last start with the driver that never got a working desktop, from what the start guard wrote. The report is made in a later start, where nothing of it is left to see.
+/// Empty for a start that was confirmed, and for one where the driver was not even tried (stage 0).
+func failedStart(_ name: String, guardLog: String, kernel: String, crash: [String] = []) -> [String] {
+    let lines = guardLog.split(separator: "\n").map(String.init)
+    if lines.contains(where: { $0.range(of: "^\\S+ CONFIRMADO", options: .regularExpression) != nil }) { return [] }
+    let steps = lines.compactMap { l -> (time: String, v: [String: String])? in
+        guard l.contains(" estagio=") else { return nil }
+        var v: [String: String] = [:]; for f in l.split(separator: " ").dropFirst() { let p = f.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false); if p.count == 2 { v[String(p[0])] = String(p[1]) } }
+        return (String(l.prefix(8)), v) }
+    guard let a = steps.first, let z = steps.last, let stage = steps.compactMap({ Int($0.v["estagio"] ?? "") }).max(), stage > 0 else { return [] }
+    var ws: [String] = []; for s in steps { let p = s.v["windowserver"] ?? "", n = p.isEmpty ? "gone" : p; if ws.last != n { ws.append(n) } }
+    func last(_ k: String) -> String { steps.last { !($0.v[k] ?? "").isEmpty }?.v[k] ?? "0" }
+    var o = ["  \(name), from \(a.time) to \(z.time): stage \(stage) of 7, \(last("quadros")) frames, \(last("falhas")) failed, \(last("hang")) GPU hangs",
+             "  WindowServer: " + ws.prefix(8).joined(separator: ", ") + (ws.count > 8 ? ", and \(ws.count - 8) more changes" : "")]
+    o += crash.map { "  WindowServer crash: " + $0.prefix(300) }
+    o += kernel.split(separator: "\n").suffix(25).map { "  kernel: " + $0.prefix(200) }
+    return o }
+/// Why a program ended, from its crash report (.ips: a line of JSON, then the rest).
+func crashReason(_ ips: String) -> [String] {
+    guard let n = ips.firstIndex(of: "\n"), let b = (try? JSONSerialization.jsonObject(with: Data(ips[n...].utf8))) as? [String: Any] else { return [] }
+    var o: [String] = []; let e = b["exception"] as? [String: Any], t = b["termination"] as? [String: Any]
+    let why = [e?["type"], e?["signal"], t?["indicator"]].compactMap { $0 as? String }; if !why.isEmpty { o.append(why.joined(separator: ", ")) }
+    o += (t?["reasons"] as? [String] ?? []).prefix(3)
+    for (k, v) in (b["asi"] as? [String: [String]] ?? [:]).sorted(by: { $0.key < $1.key }).prefix(3) { o.append(k + ": " + v.joined(separator: " | ")) }
+    if let i = b["faultingThread"] as? Int, let th = b["threads"] as? [[String: Any]], th.indices.contains(i) {
+        let f = (th[i]["frames"] as? [[String: Any]] ?? []).compactMap { $0["symbol"] as? String }.prefix(8); if !f.isEmpty { o.append("in " + f.joined(separator: " < ")) } }
+    return o }
+/// Of the last 8 starts, the newest that failed. One still being watched by the guard is not judged yet.
+func lastFailedStart(_ dir: String = "/Library/XeGfx-G15/logs", crashes: String = "/Library/Logs/DiagnosticReports", now: Date = Date()) -> [String] {
+    let f = FileManager.default; func text(_ p: String) -> String { (try? Data(contentsOf: URL(fileURLWithPath: p))).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    func date(_ p: String) -> Date { ((try? f.attributesOfItem(atPath: p))?[.modificationDate] as? Date) ?? .distantPast }
+    let day = DateFormatter(); day.locale = Locale(identifier: "en_US_POSIX"); day.dateFormat = "yyyyMMdd-HHmmss"
+    for n in ((try? f.contentsOfDirectory(atPath: dir)) ?? []).filter({ day.date(from: $0) != nil }).sorted().suffix(8).reversed() {
+        let p = dir + "/" + n, start = day.date(from: n)!, end = date(p + "/guarda.log")
+        if now.timeIntervalSince(end) < 20, now.timeIntervalSince(start) < 240 { continue }
+        let c = ((try? f.contentsOfDirectory(atPath: crashes)) ?? []).filter { $0.hasPrefix("WindowServer") && $0.hasSuffix(".ips") }.map { crashes + "/" + $0 }
+            .filter { date($0) >= start && date($0) <= end.addingTimeInterval(120) }.max { date($0) < date($1) }
+        let r = failedStart(n, guardLog: text(p + "/guarda.log"), kernel: text(p + "/xegfx.log"), crash: c.map { crashReason(text($0)) } ?? [])
+        if !r.isEmpty { return r } }
+    return [] }
+
 /// Always in English: it is read by whoever answers the issue.
 func reportText(_ d: Diagnosis) -> String {
     let m = d.machine, c = m.cpu
@@ -43,6 +84,7 @@ func reportText(_ d: Diagnosis) -> String {
     if !counters.isEmpty { o.append("counters"); o += counters.map { "  " + $0.prefix(200) } }
     for (t, n, k) in [("driver log", "debug.xegfx_log", 150), ("cores log", "debug.hc_log", 40)] {
         let l = sysLog(n, lines: k); if !l.isEmpty { o.append(t); o += l.map { "  " + $0.prefix(240) } } }
+    let failed = lastFailedStart(); if !failed.isEmpty { o.append("last start that was not confirmed"); o += failed }
     return redact(o.joined(separator: "\n") + "\n")
 }
 

@@ -84,8 +84,13 @@ func diagnose() -> Diagnosis {
     add("sip", "SIP", csr & 1 == 1 ? .ok : .failure, Loc(String(format: "0x%x: ", csr)) + (csr & 1 == 1 ? Loc("permite kexts de terceiros", "third party kexts allowed") : Loc("não permite kexts de terceiros", "third party kexts not allowed")))
     let amfiOff = amfiIsOff(args)
     let helper = ["AMFIAnchor", "AMFIPass"].filter(has)
-    add("amfi", "AMFI", amfiOff || !helper.isEmpty ? .ok : .warning, amfiOff ? Loc("desligado por boot-arg", "off, by boot argument") : helper.isEmpty
-        ? Loc("ligado, sem AMFIPass nem AMFIAnchor: o plugin pode não carregar", "on, without AMFIPass or AMFIAnchor: the plugin may not load") : Loc(helper.joined(separator: ", ")))
+    let works = driverWorks()
+    add("amfi", "AMFI", amfiOff || works || helper.contains("AMFIAnchor") ? .ok : .warning, amfiOff ? Loc("desligado por boot-arg", "off, by boot argument") : helper.isEmpty
+        ? Loc("ligado, sem AMFIPass nem AMFIAnchor: o plugin pode não carregar", "on, without AMFIPass or AMFIAnchor: the plugin may not load") : works || helper.contains("AMFIAnchor") ? Loc(helper.joined(separator: ", "))
+        : Loc("ligado, só com o AMFIPass: sozinho ele não basta para o driver", "on, with AMFIPass only: alone it is not enough for the driver"))
+    // the plugin on the disk, also in a start without the driver: that is where a person looks after a black screen
+    if FileManager.default.fileExists(atPath: "/Library/GPUBundles/NVMTLDriverXe.bundle") {
+        let s = signatureCheck(authority: driverAuthority(), amfiOff: amfiOff, key: readKey(), works: works); add("signature", Loc("Assinatura do driver", "Driver signature"), s.0, s.1) }
     let bad = ["WhateverGreen", "WhateverXe", "NootedBlue", "NootedGreen", "XeGuC", "NMXGPU", "NMXAccel"].filter(has)
     add("conflicts", Loc("Kexts em conflito", "Conflicting kexts"), bad.isEmpty ? .ok : .failure, bad.isEmpty ? Loc("nenhum", "none") : Loc(bad.joined(separator: ", ")))
     if has("CpuTopologyRebuild") {

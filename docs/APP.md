@@ -35,7 +35,7 @@ The app checks the Mac when it opens. This only reads; nothing is changed.
 - **Not for this Mac**: the app does not offer it.
 
 **Send report…** shows the whole text first. Then it copies the text and opens the GitHub form; you paste, read and publish it yourself. Serial
-numbers, UUIDs, addresses, and user and computer names are taken out. **Show files** opens the folder with `report.txt` and, when no check failed, `machine.json`.
+numbers, UUIDs, addresses, and user and computer names are taken out. If one of the last 8 starts with the driver did not reach a working desktop, the report also says how far it got, with the end of the driver's log and the reason WindowServer closed. **Show files** opens the folder with `report.txt` and, when no check failed, `machine.json`.
 
 ## Install
 
@@ -49,7 +49,7 @@ numbers, UUIDs, addresses, and user and computer names are taken out. **Show fil
 The app compares the download with the checksum on GitHub and rehearses the installation before the real one. The first start after an update is slower, because the shaders are compiled again.
 
 - **The driver works only with an EFI prepared for it.** On a first installation, prepare a [test EFI](#test-efi) too. The [README](../README.md#install) has the whole order.
-- **AMFI:** the driver has no Apple signature. If this Mac would refuse it, the app does not install it. It needs [this Mac's own key](#run-the-driver-with-amfi-on), AMFIPass, or AMFI turned off.
+- **AMFI:** the driver has no Apple signature. If this Mac would refuse it, the app does not install it. It needs [this Mac's own key](#run-the-driver-with-amfi-on), or AMFI turned off with `amfi_get_out_of_my_way=1`. **AMFIPass alone is not enough**: in every report that had only it, the driver did not come up.
 - **Your own certificate:** if the Mac accepts only your own signature, the app asks for your signing script. The script gets the files as arguments and
   runs as administrator. The app tries it on a throwaway file first and stops if the file is not signed.
 - **Remove…** takes the driver out with the driver's own script. An EFI prepared for XeGfx then starts without acceleration on the Intel GPU.

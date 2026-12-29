@@ -212,7 +212,7 @@
 "The panel is on the NVIDIA GPU, until you turn this off or restart." = "屏幕在 NVIDIA GPU 上，直到你关闭此功能或重启。";
 "There was no answer in 30 seconds. To use the NVIDIA GPU, turn the mux on again and click Stay on NVIDIA." = "30 秒内没有响应。要使用 NVIDIA GPU，请重新开启 mux 并点击「留在 NVIDIA」。";
 "This Mac" = "本机";
-"This Mac's AMFI would refuse the driver, and the screen could stay black. AMFIPass, or AMFI turned off, is needed." = "本机的 AMFI 会拒绝该驱动，屏幕可能保持黑屏。需要 AMFIPass，或关闭 AMFI。";
+"This Mac's AMFI would refuse the driver, and the screen could stay black. AMFIPass alone is not enough. There are two ways: sign with this Mac's key, in “Driver signature, with AMFI on”, or turn AMFI off with amfi_get_out_of_my_way=1." = "本机的 AMFI 会拒绝该驱动，屏幕可能保持黑屏。仅有 AMFIPass 是不够的。有两种办法：在“驱动签名（AMFI 开启时）”中用本机密钥签名，或用 amfi_get_out_of_my_way=1 关闭 AMFI。";
 "This app exists thanks to these projects" = "本应用离不开这些项目";
 "This driver was built here and may be newer than the published one." = "该驱动在本机编译，可能比发布版更新。";
 "This is everything in the report" = "报告的内容就这些";
@@ -270,6 +270,14 @@
 "not installed: only compatibility was checked" = "未安装：仅做了兼容性检查";
 "off, by boot argument" = "已通过 boot-arg 关闭";
 "on, without AMFIPass or AMFIAnchor: the plugin may not load" = "开启，但没有 AMFIPass 或 AMFIAnchor：插件可能无法加载";
+"on, with AMFIPass only: alone it is not enough for the driver" = "开启，仅有 AMFIPass：单靠它不足以让驱动工作";
+"Driver signature" = "驱动签名";
+"accepted on this Mac: the GPU is composing the screen" = "本机已接受：GPU 正在合成画面";
+"AMFI is off and does not check it" = "AMFI 已关闭，不校验签名";
+"no certificate: with AMFI on, macOS refuses the driver and the screen may stay black. Sign it with this Mac's key, in the Install tab, or turn AMFI off" = "没有证书：AMFI 开启时 macOS 会拒绝该驱动，屏幕可能保持黑屏。请在“安装”标签页用本机密钥签名，或关闭 AMFI";
+"this Mac's key, accepted by AMFI" = "本机密钥，已被 AMFI 接受";
+"this Mac's key was not accepted in this start: AMFIAnchor with it is missing in the EFI" = "本次启动未接受本机密钥：EFI 中缺少带有该密钥的 AMFIAnchor";
+"a certificate of its own; the app cannot tell whether AMFI accepts it" = "使用自有证书；应用无法判断 AMFI 是否接受";
 "own build" = "自行编译版";
 "temperature" = "温度";
 "the CPU has no P and E cores" = "该 CPU 没有 P/E 核";

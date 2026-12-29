@@ -85,9 +85,7 @@ func diagnose() -> Diagnosis {
     let amfiOff = amfiIsOff(args)
     let helper = ["AMFIAnchor", "AMFIPass"].filter(has)
     let works = driverWorks()
-    add("amfi", "AMFI", amfiOff || works || helper.contains("AMFIAnchor") ? .ok : .warning, amfiOff ? Loc("desligado por boot-arg", "off, by boot argument") : helper.isEmpty
-        ? Loc("ligado, sem AMFIPass nem AMFIAnchor: o plugin pode não carregar", "on, without AMFIPass or AMFIAnchor: the plugin may not load") : works || helper.contains("AMFIAnchor") ? Loc(helper.joined(separator: ", "))
-        : Loc("ligado, só com o AMFIPass: sozinho ele não basta para o driver", "on, with AMFIPass only: alone it is not enough for the driver"))
+    let am = amfiCheck(amfiOff: amfiOff, helpers: helper, anchor: anchorState(registry("AMFIAnchor"))?.install, works: works); add("amfi", "AMFI", am.0, am.1)
     // the plugin on the disk, also in a start without the driver: that is where a person looks after a black screen
     if FileManager.default.fileExists(atPath: "/Library/GPUBundles/NVMTLDriverXe.bundle") {
         let s = signatureCheck(authority: driverAuthority(), amfiOff: amfiOff, key: readKey(), works: works); add("signature", Loc("Assinatura do driver", "Driver signature"), s.0, s.1) }

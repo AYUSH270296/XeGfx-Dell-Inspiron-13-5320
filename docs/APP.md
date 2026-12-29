@@ -69,6 +69,7 @@ this Mac instead, and [AMFIAnchor](https://github.com/b00t0x/AMFIAnchor), by b00
 - The app keeps the argument while AMFI would refuse something, and names it. Another GPU's driver without a certificate is one example.
 - If the screen stays black, start without the stick: the internal disk's EFI still has AMFI off.
 - After a good test, copy the EFI to the internal disk yourself. The app never does it.
+- **With AMFIPass in the EFI, AMFIAnchor and `XeGfxSetupAnchor.kext` must come before it** in `Kernel -> Add`, or AMFIAnchor does not install itself and AMFI refuses the signed driver. The app puts them there since 0.3.1-2 and 0.3.2-beta.2-2; before, it put them last. An EFI prepared by an older app needs **Undo everything** and a new preparation.
 - AMFIAnchor's own documentation says that a restart sometimes froze in its tests, with the cause unknown.
 - A Mac that already has its own certificate does not need this. To remove the key, first put `amfi_get_out_of_my_way=1` back and restart, then delete that folder and install the driver again.
 

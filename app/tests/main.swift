@@ -131,6 +131,19 @@ lilu("1.7.2"); fm.createFile(atPath: oc + "/Kexts/Lilu.kext/Contents/MacOS/Lilu"
 try! efi(["Lilu.kext", "VirtualSMC.kext"], args: "amfi_get_out_of_my_way=1 keepsyms=1").write(to: URL(fileURLWithPath: oc + "/config.plist"))
 let usb = try! EFIFolder(URL(fileURLWithPath: tmp + "/usb")), a1 = try! usb.plan(EFIOptions(anchor: true))
 t("EFI: AMFIAnchor and the key go right after Lilu's users, AMFI stays off", list(a1.config).filter { !$0.hasPrefix("Virtual") } == ["Lilu.kext", engineKext, anchorKext] && a1.args.contains("amfi_get_out_of_my_way=1"))
+func anchorOrder(_ k: [String]) -> [String] { let u = tmp + "/ord\(k.count)\(k.last!)", o = u + "/EFI/OC"; try! fm.createDirectory(atPath: u + "/EFI", withIntermediateDirectories: true); try! fm.copyItem(atPath: oc, toPath: o)
+    for n in k where !n.hasPrefix("Lilu") { let i = ["AMFIPass.kext": "com.dhinakg.AMFIPass", engineKext: engineID][n] ?? "x." + n; if n == engineKext { try! fm.copyItem(atPath: fm.currentDirectoryPath + "/" + engineKext, toPath: o + "/Kexts/" + n); continue }
+        try! fm.createDirectory(atPath: o + "/Kexts/\(n)/Contents/MacOS", withIntermediateDirectories: true); fm.createFile(atPath: o + "/Kexts/\(n)/Contents/MacOS/x", contents: Data())
+        try! (["CFBundleIdentifier": i, "CFBundleExecutable": "x", "CFBundleShortVersionString": "1", "OSBundleLibraries": ["as.vit9696.Lilu": "1.2.0"]] as NSDictionary).write(to: URL(fileURLWithPath: o + "/Kexts/\(n)/Contents/Info.plist")) }
+    try! efi(k, args: "keepsyms=1").write(to: URL(fileURLWithPath: o + "/config.plist")); return list((try! EFIFolder(URL(fileURLWithPath: u)).plan(EFIOptions(anchor: true))).config) }
+t("EFI: AMFIAnchor goes before AMFIPass", anchorOrder(["Lilu.kext", "AMFIPass.kext", "VirtualSMC.kext"]) == ["Lilu.kext", engineKext, anchorKext, "AMFIPass.kext", "VirtualSMC.kext"])
+t("EFI: AMFIAnchor already there, after AMFIPass, is moved", anchorOrder(["Lilu.kext", "AMFIPass.kext", engineKext]) == ["Lilu.kext", engineKext, anchorKext, "AMFIPass.kext"])
+t("EFI: without AMFIPass the order is as before", anchorOrder(["Lilu.kext", "Zeta.kext"]) == ["Lilu.kext", "Zeta.kext", engineKext, anchorKext])
+t("EFI: AMFIPass already after AMFIAnchor stays", anchorOrder(["Lilu.kext", engineKext, "AMFIPass.kext", "Zeta.kext"]) == ["Lilu.kext", engineKext, anchorKext, "AMFIPass.kext", "Zeta.kext"])
+for (n, off, h, a, w, want) in [("AMFI off", true, ["AMFIPass"], nil, false, Status.ok), ("AMFIPass only", false, ["AMFIPass"], nil, false, .warning), ("nothing", false, [], nil, false, .warning), ("AMFIAnchor in place", false, ["AMFIAnchor", "AMFIPass"], 1, false, .ok),
+    ("AMFIAnchor behind another kext, as in issue 49", false, ["AMFIAnchor", "AMFIPass"], 2, false, .failure), ("AMFIAnchor silent", false, ["AMFIAnchor"], nil, false, .warning), ("the driver works", false, ["AMFIPass"], nil, true, .ok)] as [(String, Bool, [String], Int?, Bool, Status)] {
+    t("AMFI check: " + n, amfiCheck(amfiOff: off, helpers: h, anchor: a, works: w).0 == want) }
+t("AMFIAnchor's state", anchorState([["InstallStatus": 2, "AnchorReady": 0, "AnchorCount": 0]])?.install == 2 && anchorState([]) == nil && anchorState([[:]])?.install == -1)
 t("EFI: taking the AMFI argument out too early is refused", (try? usb.plan(EFIOptions(remove: ["amfi_get_out_of_my_way=1"], anchor: true))) == nil && (try? usb.plan(EFIOptions(remove: ["amfi_get_out_of_my_way=1"], anchor: true, amfi: .blocked(["x"])))) == nil)
 try? fm.removeItem(at: supportFolder.appendingPathComponent(anchorKext))   // as on a Mac that never used this: the preview and the change must agree
 let last = EFIOptions(args: ["amfi_get_out_of_my_way=1"], anchor: true, amfi: .ready), a2 = try! usb.plan(last)

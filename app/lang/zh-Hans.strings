@@ -276,7 +276,11 @@
 "AMFI is off and does not check it" = "AMFI 已关闭，不校验签名";
 "no certificate: with AMFI on, macOS refuses the driver and the screen may stay black. Sign it with this Mac's key, in the Install tab, or turn AMFI off" = "没有证书：AMFI 开启时 macOS 会拒绝该驱动，屏幕可能保持黑屏。请在“安装”标签页用本机密钥签名，或关闭 AMFI";
 "this Mac's key, accepted by AMFI" = "本机密钥，已被 AMFI 接受";
-"this Mac's key was not accepted in this start: AMFIAnchor with it is missing in the EFI" = "本次启动未接受本机密钥：EFI 中缺少带有该密钥的 AMFIAnchor";
+"this Mac's key was not accepted in this start: the EFI needs AMFIAnchor and the key, both before AMFIPass" = "本次启动未接受本机密钥：EFI 需要 AMFIAnchor 和该密钥，且两者都要排在 AMFIPass 之前";
+"Move AMFIPass after AMFIAnchor" = "将 AMFIPass 移到 AMFIAnchor 之后";
+"on, and the driver works" = "开启，驱动工作正常";
+"AMFIAnchor did not install itself, because another kext got there first: in the EFI it and the key must come before AMFIPass" = "AMFIAnchor 未能生效，因为另一个 kext 抢先了：在 EFI 中，它和密钥必须排在 AMFIPass 之前";
+"AMFIAnchor did not confirm that it installed itself (state %@)" = "AMFIAnchor 未确认已生效（状态 %@）";
 "a certificate of its own; the app cannot tell whether AMFI accepts it" = "使用自有证书；应用无法判断 AMFI 是否接受";
 "own build" = "自行编译版";
 "temperature" = "温度";

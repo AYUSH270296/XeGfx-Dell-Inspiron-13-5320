@@ -88,7 +88,7 @@ func signatureCheck(authority: String?, amfiOff: Bool, key: KeyState, works: Boo
     guard let a = authority else { return (.failure, Loc("sem certificado: com o AMFI ligado, o macOS recusa o driver e a tela pode ficar preta. Assine com a chave deste Mac, na aba Instalar, ou desligue o AMFI",
         "no certificate: with AMFI on, macOS refuses the driver and the screen may stay black. Sign it with this Mac's key, in the Install tab, or turn AMFI off")) }
     if a.hasPrefix("XeGfx Setup ") { return key == .accepted ? (.ok, Loc("a chave deste Mac, aceita pelo AMFI", "this Mac's key, accepted by AMFI"))
-        : (.failure, Loc("a chave deste Mac não foi aceita nesta partida: falta o AMFIAnchor com ela na EFI", "this Mac's key was not accepted in this start: AMFIAnchor with it is missing in the EFI")) }
+        : (.failure, Loc("a chave deste Mac não foi aceita nesta partida: a EFI precisa do AMFIAnchor e da chave, os dois antes do AMFIPass", "this Mac's key was not accepted in this start: the EFI needs AMFIAnchor and the key, both before AMFIPass")) }
     return (.info, Loc("certificado próprio; o app não sabe se o AMFI o aceita", "a certificate of its own; the app cannot tell whether AMFI accepts it")) }
 /// Has the GPU composed the screen in this start?
 func driverWorks() -> Bool { (sysInt("debug.xeaccel_iop_ok") ?? 0) > 0 }

@@ -104,7 +104,8 @@ int main(int c, char **v) {
 #if HAVE
     fresh(); xg_pm_gone = true; ve("one that does not answer at all does not", xg_i915_pm_suspend(0) == -EIO && !xg_pm_is_down); wedged = 1; xg_revive_kick(); run_queue(); ve("nor is it started again", resets == 0); xg_pm_gone = false;
     memset(&xg_rv, 0, sizeof xg_rv);
-    fresh(); reset_works = 1; xg_i915_wedge(); xg_revive_kick(); xg_revive_kick(); run_queue(); ve("given up: back with one reset, however many ask", !wedged && resets == 1 && xg_pm_st.revived == 1 && !held);
+    fresh(); reset_works = 1; xg_i915_wedge(); xg_revive_kick(); xg_revive_kick(); run_queue(); ve("a hung program with the GPU in order: no try is used up", (xg_revive_kick(), run_queue(), xg_rv.tries == 1 && resets == 1));
+    fresh(); memset(&xg_rv, 0, sizeof xg_rv); xg_pm_st.revived = 0; reset_works = 1; xg_i915_wedge(); xg_revive_kick(); xg_revive_kick(); run_queue(); ve("given up: back with one reset, however many ask", !wedged && resets == 1 && xg_pm_st.revived == 1 && !held);
     fresh(); memset(&xg_rv, 0, sizeof xg_rv); reset_works = 3; xg_i915_wedge(); run_queue(); ve("the third try works, 25 s later", !wedged && resets == 3 && now_us >= 25000000 && now_us < 30000000);
     fresh(); memset(&xg_rv, 0, sizeof xg_rv); xg_i915_wedge(); run_queue(); for (int i = 0; i < 1000; i++) { xg_revive_kick(); run_queue(); } ve("one that stays dead is left alone after three", wedged && resets == 3);
     const unsigned long long t = now_us; now_us = 0; xg_rv.first = 0; now_us = t; for (int i = 0; i < 11; i++) { now_us += 60000000; if (now_us > 170000000) now_us = 170000000; }

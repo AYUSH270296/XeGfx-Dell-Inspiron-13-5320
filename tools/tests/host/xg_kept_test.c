@@ -27,6 +27,7 @@ typedef unsigned int u_int; typedef unsigned long u_long; typedef uint64_t vm_pa
 #define XG_RUN_USER 4
 #define XG_RUN_PART 5
 #define xg_vm_loose_remove(r, n) panic("a loose chunk")
+#define xg_tr_put(r) false	/* xg_vmtrace.h has its own test */
 #define XG_KM_PAGES 4
 #define XG_KM_PMAP 5
 #define XG_PG_RUN_FREE 0

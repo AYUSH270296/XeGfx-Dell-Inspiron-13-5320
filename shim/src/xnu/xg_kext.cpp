@@ -476,6 +476,8 @@ xg_accel_claim(void)
 		int on = 1;
 		PE_parse_boot_argn("xegfxpm", &on, sizeof(on));
 		gPmOn = on == 1 || on == 2 ? on : 0;
+		if (PE_parse_boot_argn("xegfxrevive", &on, sizeof(on)) && on >= 0 && on <= 100)
+			xg_revive_max = on;
 	}
 	if (gPmOn > 0 && !xg_power_start(gpu))
 		IOLog("XeGfx: sleep: could not join the power tree\n");

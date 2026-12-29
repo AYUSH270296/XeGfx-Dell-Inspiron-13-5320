@@ -463,7 +463,7 @@ out:
  * WindowServer dies of it, and the next one finds no Metal device ("Failed to create MetalDevice"), so the screen stays black
  * until a restart. i915's next full reset would clear the mark and start the firmware again, but nothing asks for one: this
  * does, when somebody is refused. */
-int xg_revive_max = 3;		/* debug.xegfx_revive: tries in ten minutes, 0 = never */
+int xg_revive_max = 3;		/* debug.xegfx_revive, xegfxrevive=N: tries in ten minutes, 0 = never */
 static struct xg_revive xg_rv;
 static struct delayed_work xg_rv_work;
 static DEFINE_MUTEX(xg_rv_lock);
@@ -505,13 +505,33 @@ xg_revive_worker(struct work_struct *work)
 		xg_revive_kick();
 }
 
+/* a program that hung gets -EIO too, with the GPU in order: only one that is given up counts as a try */
+static bool
+xg_revive_needed(void)
+{
+	struct drm_i915_private *i915;
+	struct pci_dev *pdev;
+	struct intel_gt *gt;
+	unsigned int id;
+	bool yes = false;
+
+	if ((i915 = xg_pm_i915(&pdev)) == NULL)
+		return (false);
+	for_each_gt(gt, i915, id)
+		if (intel_gt_is_wedged(gt))
+			yes = true;
+	pci_dev_put(pdev);
+	return (yes);
+}
+
 void
 xg_revive_kick(void)
 {
 	const int max = READ_ONCE(xg_revive_max);
 	long ms;
 
-	if (max <= 0 || atomic_cmpxchg(&xg_rv_pending, 0, 1) != 0)
+	if (max <= 0 || atomic_read(&xg_rv_pending) != 0 || READ_ONCE(xg_pm_gone) || !xg_revive_needed() ||
+	    atomic_cmpxchg(&xg_rv_pending, 0, 1) != 0)
 		return;
 	mutex_lock(&xg_rv_lock);
 	if (!xg_rv_ready) {

@@ -2,7 +2,7 @@
 
 Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the test laptop (Legion 5 15IAX10, Arrow Lake iGPU `8086:7D67`); "built" means it compiled and has not been run. Prereleases with a binary: v0.0.27, v0.0.35, v0.0.36, v0.0.38, v0.0.45, v0.0.46 and v0.0.47.
 
-## rodgod-rr, next version (not released yet)
+## rodgod-rr 0.3.2 (not released yet; 0.3.2-beta.2 is a pre-release of it)
 
 - **Display 13: the black screen after a real S3 sleep, where the firmware runs the panel from the CMTG** ([#39](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/39)). The firmware of an XPS 13 9320 (`a7a0`) has transcoder A
   follow a separate timing generator, the CMTG. S3 stops it, and the driver wrote the "follow it" bit back: the link trained, but no frame was ever sent. The readings of issue 39 show the generator on before the sleep and off after it.
@@ -23,8 +23,7 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **A WebGL2 page can no longer take the browser's GPU process down.** A fragment shader with 16 or more inputs that also reads `gl_PointCoord` or the primitive's number crashed the app when its pipeline was made, and after one that reads
   `gl_PointCoord` the first input of the points drawn next was wrong. Two fixes from Mesa's own 26.3 branch (`0672281a5`, `711d016b5`). On the G15, outside a browser: 8 of 19 cases crashed and 3 had wrong colours before, all 19 are right now, and so is a WebGL2 page that crashed WebKit's GPU process before, in WebKit and in Chrome;
   19 image tests give the same pictures, and the CPU work per frame is the same.
-- **Low-latency video encoding on the Intel GPU, for Discord's screen share. Off by default** (`1073741824` in the second number of `xe-live`: `echo "1981833728 1139048449" | sudo tee /Library/GPUBundles/nvmtl-xe/xe-live`
-  gives the defaults plus this one; an app sees it when it starts again). An app that asks VideoToolbox for low-latency rate control got error -12902 and no encoder: macOS looks for Apple's own video hardware by name before it asks any other.
+- **Low-latency video encoding on the Intel GPU, for Discord's screen share. Off by default** (`echo "1 1073741824" | sudo tee /Library/GPUBundles/nvmtl-xe/xe-live`; an app sees it when it starts again). An app that asks VideoToolbox for low-latency rate control got error -12902 and no encoder: macOS looks for Apple's own video hardware by name before it asks any other.
   Discord asks for it when a share starts, and on the G15 with 0.3.1 its log showed that error and no frame encoded. With the switch, when macOS refuses and only then, the session is made again on our H.264 or HEVC encoder;
   a size that ours does not take keeps macOS's answer. Tested outside Discord with the settings Discord uses, in 1280x720: 30 of 30 pictures, decoded and compared with the source.
   In Discord on the G15 the encoder now opens, where the same share gave the error before. Nobody was watching, and Discord encodes only for a viewer: what a viewer sees is not checked yet.
@@ -45,7 +44,12 @@ Versions are the kext's `CFBundleVersion`. "Booted" means the version ran on the
 - **An argument with a dash too many or too few is named**, in the report and in XeGfx Setup's Boot-args tab ([#42](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/42)): nobody reads `-xegfxboot=1`, the right one is `xegfxboot=1`. The tab also has `-xegfxvmloose`, `-xegfxairplay` and `xegfxflippause=0`.
 - **A test for the panics with 64 GB** ([#32](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/32)): with `-xegfxvmtrace`, picture memory that goes back to macOS is first held for 10 seconds with a pattern in it, up to 512 MB. A write that comes late goes to the log (`LATE WRITE`) with its address, and that memory is not given back.
   A panic without such a line means that somebody else damaged the memory. It costs memory and some CPU: only for a test. `sudo sysctl debug.xegfx_vm_trace=2` makes a late write on purpose, to see that it is found.
-- **Fewer switches.** Three that were off and brought nothing when measured are gone: `-xegfxvmdry`, `-xegfxvmkeep` and `134217728` in the second number of `xe-live`. Setting them does nothing now.
+- **What the G15 has used for days is now on for everybody, with no switch of its own**:
+  - The built-in panel's picture is drawn in tiles, where the display engine can show them (display 12: Tiger, Rocket and Alder/Raptor Lake-S and HX; on display 13 nothing changes). On the G15, since December 23: 25 % less GPU time to go into full screen, 12 % less to leave it.
+  - The windows of apps are drawn in tiles first where that pays, and copies into a window are made by a compute kernel: 0.4 ms instead of 1.45 for a 1920x1080 picture.
+  - WindowServer draws without CoreAnimation's generic shaders and asks the GPU's firmware for its low latency mode. Apps keep smaller tables, and barriers leave out what a draw does not need.
+- **`xe-live` is simpler.** A `0` turns off everything that makes the desktop cheaper, for a screen that looks wrong. No file, an empty one or any other first number leaves all of it on: a file from 0.3.1 still works, but its bits no longer choose one by one.
+  Three choices are left in the second number, off by default: `268435456` and `536870912` (two waits for the GPU, see 0.3.1) and `1073741824` (the low-latency encoder above). About thirty bits for tests are gone, and so are `-xegfxvmdry` and `-xegfxvmkeep`, which brought nothing when measured.
 - **XeGfx Setup: Simplified Chinese is complete**, by [ARMINCHEN789](https://github.com/ARMINCHEN789) ([#17](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues/17)): the 282 texts that 0.3.1 still showed in English, mostly the Boot-args and GC6 ones.
 
 ## rodgod-rr 0.3.1 (Dell G15 5530, `8086:a78b`, macOS 26.7.3)

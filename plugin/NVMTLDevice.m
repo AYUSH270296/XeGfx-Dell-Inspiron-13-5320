@@ -216,7 +216,7 @@ static void nvlog_line(const char *t) {
 #include <sys/resource.h>
 enum { NVP2_DRAW, NVP2_BIND, NVP2_PASS, NVP2_ENC, NVP2_COMMIT, NVP2_WORKER, NVP2_WRAP, NVP2_ALLOC, NVP2_N };
 static const char *const g_nvp2_name[NVP2_N] = { "draw", "bind", "pass", "blit/compute", "commit", "worker", "wrap", "alloc" };
-static unsigned nvmtl_xe_live_raw(void);   // NVMTLObjects.m
+int nvmtl_xe_on(void), nvmtl_xe_on_start(void), nvmtl_xe_measure(void); unsigned nvmtl_xe_opt_start(void);   // NVMTLObjects.m
 void nvmtl_vk_gpu_prof_take(uint64_t out[8]);   // nvmtl_vk.c
 static _Atomic uint64_t g_nvp2_ticks[NVP2_N], g_nvp2_calls[NVP2_N], g_nvp2_commits, g_nvp2_last;
 static _Atomic int g_nvp2_lock;
@@ -225,7 +225,7 @@ typedef struct { uint64_t t0; int k, on; } nvp2_scope;
 static int nvp2_on(void)
 {
     static int env = -1; if (env < 0) { const char *e = getenv("NVMTL_PROF"); env = e && e[0] == '1'; }
-    return env || (nvmtl_xe_live_raw() & 4194304u);
+    return env || nvmtl_xe_measure();
 }
 // Kinds that can block (commit, the worker that waits on the GPU, a wrap or an allocation that waits on the kernel)
 // count the thread's CPU time, about 1 us a read; the many small setters and draws count wall time, which for them
@@ -663,9 +663,8 @@ static void nvmtl_nmxvt_register(void)
         { const char *rv = getenv("XEVT_RATING"); if (rv && atoi(rv) > 0) rating = atoi(rv); }
         int32_t st = r(rating);
         {   // low-latency encoding sessions (video/vt/xelowlat.c): 1073741824 in xe-live's second number, read when the process starts, off by default
-            extern unsigned nvmtl_xe_live_second(void);   // NVMTLObjects.m
             void (*low)(int) = (void (*)(int))dlsym(h, "NMXVT_LowLatency");
-            if (low) low((nvmtl_xe_live_second() & 1073741824u) != 0);
+            if (low) low((nvmtl_xe_opt_start() & 1073741824u) != 0);
         }
         nvlog("nmxvt: XeGfx H.264 decoder %s in %s (%d, rating %d, %s)", st ? "NOT registered" : "REGISTERED", getprogname(), (int)st, rating, path);
 #else
@@ -1054,16 +1053,15 @@ static void nvmtl_ws_keep_video_in_metal(void)
 // <wtl> The first frames of an effect CoreAnimation has not shown yet are drawn with its generic shader (37,752 instructions, about 33 ns per
 // pixel on this GPU) while the specialised one is made on a queue: 138 ms and 84 ms for two passes of the first full-screen exit after a
 // boot, against 1.7 ms once specialised. Its option CA_DISABLE_GENERIC_SHADERS makes the specialised one at once instead. Found by name.
-// Off by default: bit 2 of the second number in xe-live ("1981833728 3"), read once when WindowServer starts.
+// On unless xe-live says 0, read once when WindowServer starts.
 static void nvmtl_ws_no_generic_shaders(void)
 {
-    extern unsigned nvmtl_xe_live_second(void);   // NVMTLObjects.m
     extern void nvlog_raw(const char *fmt, ...);
     const char *me = getprogname();
     if (!me || strcmp(me, "WindowServer") || nvmtl_vk_vendor() != 0x8086) return;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        if (!(nvmtl_xe_live_second() & 2u)) return;
+        if (!nvmtl_xe_on_start()) return;
         const char *(*name)(unsigned) = (const char *(*)(unsigned))dlsym(RTLD_DEFAULT, "CAGetDebugOptionEnvVariableName");
         void (*set)(unsigned, bool) = (void (*)(unsigned, bool))dlsym(RTLD_DEFAULT, "CASetDebugOption");
         for (unsigned i = 0; name && set && i < 256; i++) {
@@ -1131,9 +1129,8 @@ static bool nvmtl_ml_on_intel(const void *caller)
 #include "xg_mpsmatmul.h"
 static int xg_mps_matmul_wanted(void)
 {
-    extern unsigned nvmtl_xe_live_second(void);   // NVMTLObjects.m
     static int on = -1;
-    if (on < 0) { const char *e = getenv("NVMTL_MPS_MATMUL"); on = nvmtl_vk_vendor() == 0x8086 && (e && *e ? e[0] != '0' : !(nvmtl_xe_live_second() & 67108864u)); }
+    if (on < 0) { const char *e = getenv("NVMTL_MPS_MATMUL"); on = nvmtl_vk_vendor() == 0x8086 && (e && *e ? e[0] != '0' : 1); }
     return on;
 }
 #endif
@@ -1442,7 +1439,7 @@ static __thread int gZeroSkip;
 // <wtl> On the Intel GPU it is the default: there is no VRAM, and Apple's own Intel driver keeps one copy of a Managed buffer,
 // so a program that writes one and forgets didModifyRange works there. Apple's VFX does forget, for the 64-byte matrix of each
 // tessellated mesh: with two copies the GPU read zeros and Memoji thumbnails had no head, whenever another submission split the
-// dirty range around the hole. NVMTL_MANAGED_SYSMEM=0, or bit 32768 in xe-live (off, for an A/B), brings the two copies back.
+// dirty range around the hole. NVMTL_MANAGED_SYSMEM=0 brings the two copies back.
 static int nvmtl_managed_sysmem(void)
 {
     static int env = -2;
@@ -1451,7 +1448,7 @@ static int nvmtl_managed_sysmem(void)
         env = e && *e ? e[0] == '1' : -1;
         nvlog("buffers: Managed buffers %s (NVMTL_MANAGED_SYSMEM=%s)", env > 0 || (env < 0 && nvmtl_vk_vendor() == 0x8086) ? "go to mapped system memory" : "keep VRAM + shadow", e ? e : "unset");
     }
-    return env >= 0 ? env : nvmtl_vk_vendor() == 0x8086 && !(nvmtl_xe_live_raw() & 32768u);
+    return env >= 0 ? env : nvmtl_vk_vendor() == 0x8086;
 }
 // </wtl>
 // NVMTL_SHARED_VRAM=1: a Shared buffer between NVMTL_SHARED_VRAM_MIN and NVMTL_SHARED_VRAM_MAX bytes (defaults 4096 and
@@ -2085,7 +2082,7 @@ static NSUInteger nvmtl_surface_usage(NSUInteger usage, BOOL fbo, BOOL storage) 
 }
 
 // <wtl>
-// Host-import keep, xe-live bit 2097152 (/Library/GPUBundles/nvmtl-xe/xe-live, re-read every 250 ms; on by default),
+// Host-import keep, unless /Library/GPUBundles/nvmtl-xe/xe-live says 0 (re-read every 250 ms),
 // or NVMTL_HOST_KEEP=1 (0: off) for one process. Mission Control on the G15 (23/12/2026): 175 new objects and 340 MB of pages held per opening
 // without it, a tenth of that with it, and 29 % less WindowServer CPU per submission.
 // CoreAnimation wraps the same IOSurfaces in a new texture again and again (a client's swap chain, a video decoder's
@@ -2097,11 +2094,9 @@ static NSUInteger nvmtl_surface_usage(NSUInteger usage, BOOL fbo, BOOL storage) 
 // neither the surface id nor its pages can be reused while it is kept: a kept import is never stale. ANV lists every
 // allocation in every execbuf of the process, so each kept one costs a little per submit: the keep is short and small.
 #include <os/lock.h>
-#define NVMTL_HKEEP_BIT   2097152u
 #define NVMTL_HKEEP_MAX   24
 #define NVMTL_HKEEP_NS    1500000000ull
 #define NVMTL_HKEEP_BYTES (256ull << 20)
-static unsigned nvmtl_xe_live_raw(void);   // NVMTLObjects.m
 static os_unfair_lock g_hkeep_lock = OS_UNFAIR_LOCK_INIT;
 static NSMutableArray *g_hkeep;            // NVMTLTexture, least recently wrapped first
 static uint64_t g_hkeep_bytes, g_hkeep_wraps, g_hkeep_found, g_hkeep_dropped;
@@ -2120,7 +2115,7 @@ static void nvmtl_hkeep_arm(void)
 static NSMutableArray *nvmtl_hkeep_touch(NVMTLTexture *t)
 {
     static int env = -1; if (env < 0) { const char *e = getenv("NVMTL_HOST_KEEP"); env = !e ? 2 : e[0] == '1'; }   // this process only: 1 on, 0 off
-    const BOOL on = env == 2 ? (nvmtl_xe_live_raw() & NVMTL_HKEEP_BIT) != 0 : env;
+    const BOOL on = env == 2 ? nvmtl_xe_on() : env;
     if (!on && !__atomic_load_n(&g_hkeep_n, __ATOMIC_ACQUIRE)) return nil;
     const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     NSMutableArray *out = nil; BOOL arm = NO; uint64_t wraps = 0;
@@ -2173,7 +2168,6 @@ static char nvmtl_surface_cache_key;
     if (!w || !h || w > UINT32_MAX || h > UINT32_MAX) return nil;
     if (surf && plane >= MAX((size_t)1, IOSurfaceGetPlaneCount(surf))) return nil;
     NVMTLTexture *t = [NVMTLTexture new];
-    if (surf) nvmtl_surf_diag(surf, (__bridge const void *)t, NVMTL_SD_WRAP);   // <wtl/>
     t->_ropt = (MTLResourceOptions)d.cpuCacheMode | ((MTLResourceOptions)NVMTL_SINCE(10.15, NSUInteger, d.hazardTrackingMode, 0) << MTLResourceHazardTrackingModeShift)
              | ((MTLResourceOptions)d.storageMode << MTLResourceStorageModeShift);
     t->_fbo = nvmtl_desc_fbo(d);

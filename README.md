@@ -137,14 +137,14 @@ Do not run `spindump` or `stackshot` while the driver is loaded: they have panic
 
 ### If parts of the screen are black or missing
 
-Seven switches that make the desktop cheaper are on by default since 0.1.6, and since 0.3.1 also the ones that let an app go
-on without waiting for the GPU and cut CPU work per frame. This turns them all off, without a restart; then please [tell us](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues):
+XeGfx makes the desktop cheaper in many ways: colour compression, a panel and windows drawn in tiles, apps that do not wait for
+the GPU, less CPU work per frame. This turns all of it off. Most of it stops at once, the rest after a restart; then please [tell us](https://github.com/rodgod-rr/XeGfx-intel-drivers/issues):
 
 ```
 echo 0 | sudo tee /Library/GPUBundles/nvmtl-xe/xe-live
 ```
 
-`sudo rm /Library/GPUBundles/nvmtl-xe/xe-live` turns them on again.
+`sudo rm /Library/GPUBundles/nvmtl-xe/xe-live` turns it on again.
 
 More in [docs/INSTALL.md](docs/INSTALL.md).
 

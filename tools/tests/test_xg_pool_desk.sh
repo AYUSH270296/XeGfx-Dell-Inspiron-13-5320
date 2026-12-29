@@ -21,7 +21,7 @@ cat > "$T/t.c" <<'C'
 static unsigned long long mem = 16ull << 30; static const char *args = "";
 unsigned long long xg_vm_x_memsize(void) { return mem; }
 int xg_vm_x_boot_flag(const char *n) { const char *a = strstr(args, n); return a && (a[strlen(n)] == 0 || a[strlen(n)] == ' '); }
-int xg_vm_guard, xg_vm_hold_block, xg_vm_chunk, xg_vm_stretch, xg_vm_dry, kpages; int xg_vm_kpages_set(int n) { kpages = n; return 0; } int xg_vm_keep; int xg_vm_keep_set(int n) { xg_vm_keep = n; return 0; } static _Atomic int cap = -1;
+int xg_vm_guard, xg_vm_hold_block, xg_vm_chunk, xg_vm_stretch, kpages; int xg_vm_kpages_set(int n) { kpages = n; return 0; } static _Atomic int cap = -1;
 int xg_vm_trace_set(int on) { (void)on; return 0; } int xg_vm_loose; int xg_vm_loose_set(int on) { xg_vm_loose = on; return 0; }
 int xg_vm_pool_set(int mb) { if (mb < 0 || mb > 2048) return EINVAL; atomic_store(&cap, mb); return 0; }
 #include "real.c"
@@ -46,7 +46,7 @@ int main(void) {
 	mem = 16 * G;
 	is("0", xg_vm_pool_desk_mb(0, 1080, 16 * G), 0); is("absurdo", xg_vm_pool_desk_mb(1u << 31, 9, 16 * G), 0);
 	boot("-xegfxnovmstretch"); xg_vm_defaults(); is("em blocos, desligado pelo boot-arg", xg_vm_stretch, 0);
-	boot("-xegfxvmdry"); xg_vm_defaults(); is("espera, com o boot-arg", xg_vm_dry, 1); xg_vm_dry = 0; xg_vm_defaults(); xg_vm_dry = 0; boot(""); xg_vm_defaults(); is("espera, desligada", xg_vm_dry, 0); is("folhas, por padrao", kpages, 256); boot("-xegfxnovmkpages"); xg_vm_defaults(); is("folhas, desligadas pelo boot-arg", kpages, 0);
+	boot(""); xg_vm_defaults(); is("folhas, por padrao", kpages, 256); boot("-xegfxnovmkpages"); xg_vm_defaults(); is("folhas, desligadas pelo boot-arg", kpages, 0);
 	boot("-xegfxnochunk"); xg_vm_defaults(); is("em blocos, nao com -xegfxnochunk", xg_vm_stretch, 0);
 	boot(""); xg_vm_defaults(); is("em blocos, por padrao", xg_vm_stretch, 1); is("boot", cap, 64); xg_vm_pool_desktop(1920, 1080); is("1080p fica", cap, 64);
 	xg_vm_pool_desktop(3840, 2160); is("vai a 4K", cap, 128); xg_vm_pool_desktop(1920, 1080); is("volta", cap, 64);

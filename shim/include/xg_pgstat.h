@@ -34,8 +34,7 @@ enum {
 	XG_PG_SG_MAP,		/* shmem_get_pages: the list handed to the DMA code */
 	XG_PG_SG_FREE,		/* shmem_sg_free_table: the pages given back to the object */
 	XG_PG_OBJ_FREE,		/* a GEM object's pages freed with it */
-	XG_PG_POOL_DIRTY,	/* pool without zeroed chunks: a freed one zeroed by the caller (debug.xegfx_vm_dry) */
-	XG_PG_POOL_WAIT,	/* pool empty: the caller's wait for its thread (0 pages: gave up) */
+	XG_PG_POOL_DIRTY,	/* pool without zeroed chunks: a freed one zeroed by the caller (loose chunks) */
 	XG_PG_N
 };
 
@@ -89,24 +88,9 @@ int xg_vm_loose_set(int on);
 extern int xg_vm_trace;
 extern unsigned long xg_vm_trace_seen, xg_vm_trace_bad, xg_vm_trace_pages;
 int xg_vm_trace_set(int on);
-/* debug.xegfx_vm_dry (off by default; -xegfxvmdry or 1 = on): what a caller does when the pool has no zeroed chunk (xg_vm_pool_wait) */
-extern int xg_vm_dry;
 /* debug.xegfx_vm_kpages (256 by default; -xegfxnovmkpages = 0): freed single pages of kernel memory kept for the next caller */
 extern int xg_vm_kpages;
 int xg_vm_kpages_set(int n);
-/* debug.xegfx_vm_keep (MB, off by default; -xegfxvmkeep = xg_vm_keep_auto_mb): freed chunks kept above the pool's size for
- * the next picture, whoever makes it; those nobody needed for XG_VM_KEEP_S seconds go back to macOS */
-extern int xg_vm_keep;
-int xg_vm_keep_set(int mb);
-#define XG_VM_KEEP_S	10
-/* 1/32 of the memory, 128 to 1024 MB */
-static inline int
-xg_vm_keep_auto_mb(unsigned long long mem)
-{
-	unsigned long long mb = mem >> 25;
-
-	return (mb < 128 ? 128 : mb > 1024 ? 1024 : (int)mb);
-}
 struct vm_page;
 struct vm_object;
 struct xg_vm_seg { struct vm_page *m; unsigned long n; };	/* n pages from m on, next to each other in memory */
@@ -149,7 +133,7 @@ int xg_vm_pool_hand(int mb);
 void xg_vm_pool_desktop(unsigned int w, unsigned int h);
 void xg_vm_pool_info(int *mb, unsigned long *clean, unsigned long *dirty);
 /* boot defaults: chunk 16 and pool 64 MB, both off with the boot-arg -xegfxnochunk (start stage 1);
- * -xegfxnovmstretch turns xg_vm_stretch off; -xegfxvmdry xg_vm_dry on; -xegfxnovmkpages xg_vm_kpages off; -xegfxvmkeep xg_vm_keep; -xegfxnovmguard leaves xg_vm_guard off; -xegfxvmguard sizes the pool by the memory */
+ * -xegfxnovmstretch turns xg_vm_stretch off; -xegfxnovmkpages xg_vm_kpages off; -xegfxnovmguard leaves xg_vm_guard off; -xegfxvmguard sizes the pool by the memory */
 void xg_vm_defaults(void);
 int xg_vm_x_boot_flag(const char *name);
 

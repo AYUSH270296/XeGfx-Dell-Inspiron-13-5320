@@ -1407,15 +1407,15 @@ xegfx_pages_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *req)
 	static const char *const name[XG_PG_N] = {"vp_shmem", "vp_userptr", "vp_other", "up_hold", "up_sg",
 	    "hold_iokit", "hold_runs", "obj_alloc", "run_free", "pool_take", "pool_zero", "pool_new",
 	    "chunk_direct", "page_single", "hold_segs", "hold_block", "sg_table", "sg_pages", "sg_shrink", "sg_trim",
-	    "sg_map", "sg_free", "obj_free", "pool_dirty", "pool_wait"};
+	    "sg_map", "sg_free", "obj_free", "pool_dirty"};
 	const int size = 4096;
 	char *b = (char *)IOMalloc(size);
 	int mb, err;
 	unsigned long clean, dirty;
 
 	xg_vm_pool_info(&mb, &clean, &dirty);
-	int n = snprintf(b, size, "chunk %d pool_mb %d clean_pages %lu dirty_pages %lu stretch %d dry %d kpages %d keep_mb %d kept_maps %u made %lu back %lu over %lu other %lu loose %d made %lu parts %lu", xg_vm_chunk, mb,
-	    clean, dirty, xg_vm_stretch, xg_vm_dry, xg_vm_kpages, xg_vm_keep, xg_vm_kept_n, xg_vm_kept_made, xg_vm_kept_back, xg_vm_kept_over,
+	int n = snprintf(b, size, "chunk %d pool_mb %d clean_pages %lu dirty_pages %lu stretch %d kpages %d kept_maps %u made %lu back %lu over %lu other %lu loose %d made %lu parts %lu", xg_vm_chunk, mb,
+	    clean, dirty, xg_vm_stretch, xg_vm_kpages, xg_vm_kept_n, xg_vm_kept_made, xg_vm_kept_back, xg_vm_kept_over,
 	    xg_vm_kept_other, xg_vm_loose, xg_vm_loose_made, xg_vm_loose_parts);
 
 	for (int i = 0; i < XG_PG_N && n < size; i++)
@@ -1510,26 +1510,12 @@ xegfx_vm_kpages_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *
 }
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_vm_kpages, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
     xegfx_vm_kpages_sysctl, "I", "freed single pages of kernel memory kept for the next list of a picture's pages (0 = none; 256 by default, up to 512)");
-static int
-xegfx_vm_keep_sysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *req)
-{
-	int mb = xg_vm_keep, err;
-
-	if ((err = sysctl_handle_int(oidp, &mb, 0, req)) != 0 || req->newptr == USER_ADDR_NULL)
-		return err;
-	xg_td_in in(XG_TD_MUST);
-	return xg_vm_keep_set(mb);
-}
-SYSCTL_PROC(_debug, OID_AUTO, xegfx_vm_keep, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, nullptr, 0,
-    xegfx_vm_keep_sysctl, "I", "MB of freed picture memory kept above the pool for the next picture, for about 10 s (0 = none, the default)");
 SYSCTL_INT(_debug, OID_AUTO, xegfx_aging, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_aging_fair, 0,
     "1 = a waiting GPU context goes up a priority band by the time without service (default); 0 = by the age of its request");
 SYSCTL_QUAD(_debug, OID_AUTO, xegfx_aging_raised, CTLFLAG_RD | CTLFLAG_LOCKED, &xg_aging_raised,
     "GPU requests that went up a priority band");
 SYSCTL_QUAD(_debug, OID_AUTO, xegfx_aging_spared, CTLFLAG_RD | CTLFLAG_LOCKED, &xg_aging_spared,
     "looks at an old request whose context was being served, and stayed in its band");
-SYSCTL_INT(_debug, OID_AUTO, xegfx_vm_dry, CTLFLAG_RW | CTLFLAG_LOCKED, &xg_vm_dry, 0,
-    "1 = when the pool of ready pages is empty, zero a freed chunk or wait up to 0.2 ms for a new one, not page by page (off by default)");
 /* </wtl> */
 SYSCTL_PROC(_debug, OID_AUTO, xegfx_fd, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, nullptr, 0, xegfx_fd_sysctl, "A",
     "XeGfx node instances by state and the fd lock holder");
@@ -1554,7 +1540,7 @@ static struct sysctl_oid *const gOids[] = {
 	&sysctl__debug_xegfx_trace,
 	&sysctl__debug_xegfx_spin,
 	&sysctl__debug_xegfx_eb,
-	&sysctl__debug_xegfx_pages, &sysctl__debug_xegfx_threads, &sysctl__debug_xegfx_vm_chunk, &sysctl__debug_xegfx_vm_pool, &sysctl__debug_xegfx_vm_loose, &sysctl__debug_xegfx_vm_trace, &sysctl__debug_xegfx_vm_trace_bad, &sysctl__debug_xegfx_vm_trace_seen, &sysctl__debug_xegfx_vm_guard, &sysctl__debug_xegfx_vm_dry, &sysctl__debug_xegfx_vm_keep, &sysctl__debug_xegfx_aging, &sysctl__debug_xegfx_aging_raised, &sysctl__debug_xegfx_aging_spared, &sysctl__debug_xegfx_vm_kpages, &sysctl__debug_xegfx_hold_block, &sysctl__debug_xegfx_vm_stretch,
+	&sysctl__debug_xegfx_pages, &sysctl__debug_xegfx_threads, &sysctl__debug_xegfx_vm_chunk, &sysctl__debug_xegfx_vm_pool, &sysctl__debug_xegfx_vm_loose, &sysctl__debug_xegfx_vm_trace, &sysctl__debug_xegfx_vm_trace_bad, &sysctl__debug_xegfx_vm_trace_seen, &sysctl__debug_xegfx_vm_guard, &sysctl__debug_xegfx_aging, &sysctl__debug_xegfx_aging_raised, &sysctl__debug_xegfx_aging_spared, &sysctl__debug_xegfx_vm_kpages, &sysctl__debug_xegfx_hold_block, &sysctl__debug_xegfx_vm_stretch,
 	&sysctl__debug_xegfx_pm, &sysctl__debug_xegfx_pm_test, &sysctl__debug_xegfx_pm_info, &sysctl__debug_xegfx_revive,
 	&sysctl__debug_xegfx_busy, &sysctl__debug_xegfx_freq, &sysctl__debug_xegfx_freq_min, &sysctl__debug_xegfx_freq_max, &sysctl__debug_xegfx_freq_boost,
 };

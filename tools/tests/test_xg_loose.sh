@@ -10,7 +10,7 @@ awk '/^struct xg_vm_run \{/{p=1} p{print} p&&/^};/{exit}' "$V" > "$T/run.h"; gre
   for f in xg_vm_run_destroy_now xg_vm_run_destroy xg_vm_page_release PHYS_TO_VM_PAGE xg_vm_phys_to_kva pmap_kextract; do fn $f; done
   awk '/^static struct mtx xg_pool_mtx;/{p=1} /^int$/{h=$0; next} /^xg_vm_pool_set\(/{exit} h!=""{if(p)print h; h=""} p{print}' "$V"; fn xg_vm_loose_set; } | sed 's/^void \*$/static void */' > "$T/real.c"
 F="-std=gnu11 -O1 -g -Wall -Wno-unused-function -I$R/shim/include -fno-sanitize-recover=all"
-echo "race:xg_vm_pool_wait" > "$T/s"
+echo "race:xg_vm_pool_take" > "$T/s"
 cc $F -fsanitize=thread -I"$T" "$C" -o "$T/t" & a=$!; cc $F -fsanitize=address,undefined -I"$T" "$C" -o "$T/a" & b=$!; wait $a; wait $b
 TSAN_OPTIONS="suppressions=$T/s print_suppressions=0" "$T/t" & a=$!; "$T/a" > "$T/a.txt" 2>&1 & b=$!; wait $a; wait $b || { tail -20 "$T/a.txt"; exit 1; }
 k=0; p=(); mut() { k=$((k+1)); one $k "$1" "$2" & p+=($!); [ $((k % 5)) != 0 ] || all; }; all() { for i in ${p[@]+"${p[@]}"}; do wait "$i"; done; p=(); }

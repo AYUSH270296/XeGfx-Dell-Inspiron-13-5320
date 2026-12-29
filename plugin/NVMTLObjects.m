@@ -8451,12 +8451,13 @@ static void nvmtl_xe_live_tick(void) {
         atomic_store(&checked, now);
         struct stat st; unsigned m = 0; int fresh = 1;
         if (stat("/Library/GPUBundles/nvmtl-xe/xe-live", &st) == 0) {
-            // the time in ns, and a file caught empty between a shell's truncate and its write is read again next time, once
+            // the time in ns, and a file caught empty between a shell's truncate and its write is read again next time, once.
+            // A file with no number in it is as good as none: the defaults (issue 45). A 0 turns everything off.
             static int empty; const int64_t at = (int64_t)st.st_mtimespec.tv_sec * 1000000000ll + st.st_mtimespec.tv_nsec;
             if (at == mt) fresh = 0;
             else { int got = 0; FILE *f = fopen("/Library/GPUBundles/nvmtl-xe/xe-live", "r");
-                   if (f) { got = fscanf(f, "%u %u", &m, &m2); if (got < 1) m = 0; if (got < 2) m2 = 0; fclose(f); }
-                   if (f && got < 1 && !empty) { empty = 1; fresh = 0; } else { empty = 0; mt = at; } }
+                   if (f) { got = fscanf(f, "%u %u", &m, &m2); if (got < 2) m2 = 0; if (got < 1) { m = NVMTL_XE_LIVE_DEFAULT; m2 = NVMTL_XE_LIVE2_DEFAULT; } fclose(f); }
+                   if (f && got < 1 && !empty) { empty = 1; fresh = mt == -1; } else { empty = 0; mt = at; } }
         } else { if (errno == ENOENT) { m = NVMTL_XE_LIVE_DEFAULT; m2 = NVMTL_XE_LIVE2_DEFAULT; } mt = -1; }
         if (fresh) atomic_store(&gXeLive2, m2);   // <wtl/>
         if (fresh && m != atomic_exchange(&gXeLive, m)) nvlog("xe-live wait mask %u", m);
@@ -8478,8 +8479,8 @@ unsigned nvmtl_xe_live2_raw(void) { (void)nvmtl_xe_live_mask_r(1); return atomic
 unsigned nvmtl_xe_live_bits(void) { return nvmtl_xe_live_mask_r(1); }
 unsigned nvmtl_xe_live_second(void) {
     unsigned a = 0, b = 0; FILE *f = fopen("/Library/GPUBundles/nvmtl-xe/xe-live", "r"); if (!f) return errno == ENOENT ? NVMTL_XE_LIVE2_DEFAULT : 0;   // no file: the default
-    if (fscanf(f, "%u %u", &a, &b) != 2) b = 0;
-    fclose(f); return b;
+    const int got = fscanf(f, "%u %u", &a, &b);
+    fclose(f); return got < 1 ? NVMTL_XE_LIVE2_DEFAULT : got < 2 ? 0 : b;
 }
 // The pre-pass copy of each target that was sampled inside its own pass, made the first time that happens.
 static NVMTLTexture *nvmtl_self_snap(NVMTLTexture *root, BOOL make) {

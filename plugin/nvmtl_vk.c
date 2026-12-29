@@ -5,6 +5,7 @@
  */
 
 #include <syslog.h>
+#include "xg_env.h"
 #include "nvmtl_game_priority.h"
 #include "nvmtl_devtmp.h"
 #include "nvmtl_avail.h"
@@ -1132,7 +1133,7 @@ static int nvmtl_vk_initialize(void)
     g_state = -1;
     if (!getenv("NVRM_FLUSH_TIMEOUT_MS")) {
         char budget[32]; snprintf(budget, sizeof budget, "%ld", nvmtl_gpu_wait_budget_ms());
-        setenv("NVRM_FLUSH_TIMEOUT_MS", budget, 1);
+        xg_setenv("NVRM_FLUSH_TIMEOUT_MS", budget, 1);
         nvlog("vk: GPU wait budget %s ms for %s (WindowServer keeps 5000 - a frozen desktop is worse than a dropped frame)", budget, getprogname());
     }
     // A cache dir set by another process's plugin is inherited: loginwindow runs as root before login, has no writable
@@ -1142,7 +1143,7 @@ static int nvmtl_vk_initialize(void)
     { const char *mc = getenv("MESA_SHADER_CACHE_DIR");
       if (mc && *mc && access(mc, W_OK) != 0 && mkdir(mc, 0700) != 0) {
           nvlog("vk: %s inherited MESA_SHADER_CACHE_DIR=%s, which it cannot write - choosing its own", getprogname(), mc);
-          unsetenv("MESA_SHADER_CACHE_DIR"); } }
+          xg_unsetenv("MESA_SHADER_CACHE_DIR"); } }
     if (nvmtl_vk_vendor() != 0x8086 && !getenv("MESA_SHADER_CACHE_DIR") && !getenv("XDG_CACHE_HOME") && !getenv("NVMTL_NO_MESA_CACHE_DIR")) {
         const char *home = getenv("HOME");
         if (!home || access(home, W_OK) != 0) {
@@ -1150,7 +1151,7 @@ static int nvmtl_vk_initialize(void)
             const size_t n = confstr(_CS_DARWIN_USER_CACHE_DIR, ucd, sizeof ucd);
             if (n > 0 && n <= sizeof ucd && snprintf(dir, sizeof dir, "%snvmtl-xe-mesa", ucd) < (int)sizeof dir) {
                 mkdir(dir, 0700);
-                if (access(dir, W_OK) == 0) { setenv("MESA_SHADER_CACHE_DIR", dir, 1);
+                if (access(dir, W_OK) == 0) { xg_setenv("MESA_SHADER_CACHE_DIR", dir, 1);
                     nvlog("vk: %s has no writable HOME (%s) - Mesa shader disk cache at %s", getprogname(), home ?: "unset", dir); }
                 else nvlog("vk: %s: no writable Mesa cache dir (%s) - NAK recompiles every start", getprogname(), dir);
             }
@@ -1160,40 +1161,40 @@ static int nvmtl_vk_initialize(void)
        its own driconf defaults). Without it every half-precision module is refused on those cards by nvmtl_spirv_ok,
        though RADV compiles them. GCN 1/2 have no 16-bit ALU and keep shaderFloat16 off: their half modules stay refused,
        which is what keeps ACO from compiling half arithmetic it cannot lower there. A value the user set wins. */
-    if (nvmtl_vk_vendor() == 0x1002) setenv("radv_enable_float16_gfx8", "true", 0);
+    if (nvmtl_vk_vendor() == 0x1002) xg_setenv("radv_enable_float16_gfx8", "true", 0);
     // Constant tables read as one block (Mesa, intel_nir_merge_constant_tables). For
     // WindowServer unless xe-live says 0, read once at start, or NVMTL_CONST_TABLES=1. Mesa keys its shader cache on it. An inherited value is dropped.
     if (nvmtl_vk_vendor() == 0x8086) {
         const int xeOn = nvmtl_xe_on_start();   // xe-live, once for all below
         const char *e = getenv("NVMTL_CONST_TABLES"), *pn = getprogname();
         const int on = e && *e ? e[0] == '1' : pn && !strcmp(pn, "WindowServer") && xeOn;
-        if (on) { setenv("XEGFX_CONST_TABLES", "1", 1); nvlog_raw("vk: constant tables read as blocks"); }
-        else unsetenv("XEGFX_CONST_TABLES");
+        if (on) { xg_setenv("XEGFX_CONST_TABLES", "1", 1); nvlog_raw("vk: constant tables read as blocks"); }
+        else xg_unsetenv("XEGFX_CONST_TABLES");
         // One CPU mapping per Mesa slab instead of one per batch buffer: on in every process, read once at start; WindowServer
         // follows xe-live. NVMTL_SLAB_MAP=0 or 1 with NVMTL_PROCESS_ENV=1.
         const char *sm = getenv("NVMTL_SLAB_MAP"); const int ws = pn && !strcmp(pn, "WindowServer");
         if (sm && *sm ? sm[0] == '1' : !ws || xeOn) {
-            setenv("XEGFX_SLAB_MAP", "1", 1); if (ws || sm) nvlog_raw("vk: one mapping per slab"); }
-        else unsetenv("XEGFX_SLAB_MAP");
+            xg_setenv("XEGFX_SLAB_MAP", "1", 1); if (ws || sm) nvlog_raw("vk: one mapping per slab"); }
+        else xg_unsetenv("XEGFX_SLAB_MAP");
         // One fence kept per submit slot, and the reset statistics asked for only when the wait says so (Mesa otherwise goes by what the
         // kernel answers with the wait). NVMTL_WAIT_FAST=0 with NVMTL_PROCESS_ENV=1 goes back to the old way.
         const char *wf = getenv("NVMTL_WAIT_FAST");
         g_fence_keep = !(wf && *wf) || wf[0] == '1';
-        if (g_fence_keep) unsetenv("XEGFX_WAIT_REPORT"); else setenv("XEGFX_WAIT_REPORT", "0", 1);
+        if (g_fence_keep) xg_unsetenv("XEGFX_WAIT_REPORT"); else xg_setenv("XEGFX_WAIT_REPORT", "0", 1);
         // The GuC low latency hint for this process's queues: the GPU's clock follows a short load instead of staying low through it.
         // An animation at 120 Hz keeps the GPU 40 to 60 % busy at 700 MHz and the firmware sees no reason to go up; bench, 61 % load: 5.10 to
         // 2.46 ms a frame at about 0.4 W more, nothing under 30 %. For WindowServer only, unless xe-live says 0, read once at start; NVMTL_LOW_LATENCY=0 or 1 with NVMTL_PROCESS_ENV=1. Needs mesa-fixes-20261224.patch.
         const char *ll = getenv("NVMTL_LOW_LATENCY");
         if (ll && *ll ? ll[0] == '1' : ws && xeOn) {
-            setenv("force_guc_low_latency", "true", 1); if (ws || ll) nvlog_raw("vk: low latency hint asked for"); }
-        else unsetenv("force_guc_low_latency");
+            xg_setenv("force_guc_low_latency", "true", 1); if (ws || ll) nvlog_raw("vk: low latency hint asked for"); }
+        else xg_unsetenv("force_guc_low_latency");
         // A barrier leaves out the instruction cache and the AUX table (Mesa 1dd43964c70, mesa-light-barriers.patch); the start of a submit
         // still invalidates both. Every process, unless xe-live says 0, read once at start;
         // NVMTL_LIGHT_BARRIERS=0 or 1 with NVMTL_PROCESS_ENV=1.
         const char *lb = getenv("NVMTL_LIGHT_BARRIERS");
         if (lb && *lb ? lb[0] == '1' : xeOn) {
-            setenv("XEGFX_LIGHT_BARRIERS", "1", 1); if (ws || lb) nvlog_raw("vk: light barriers"); }
-        else unsetenv("XEGFX_LIGHT_BARRIERS");
+            xg_setenv("XEGFX_LIGHT_BARRIERS", "1", 1); if (ws || lb) nvlog_raw("vk: light barriers"); }
+        else xg_unsetenv("XEGFX_LIGHT_BARRIERS");
         g_cs_simd32 = xg_simd32_wanted();   // <wtl/>
     }
     g_lib = dlopen(NVMTL_ICD_LIB, RTLD_NOW | RTLD_LOCAL);
@@ -1228,7 +1229,7 @@ static int nvmtl_vk_initialize(void)
         nvlog("vk: dlopen(%s): %s", NVMTL_ICD_LIB, dlerror());
     }
     if (!pvkGetInstanceProcAddr) {
-        if (!getenv("VK_ICD_FILENAMES")) setenv("VK_ICD_FILENAMES", NVMTL_ICD, 1);
+        if (!getenv("VK_ICD_FILENAMES")) xg_setenv("VK_ICD_FILENAMES", NVMTL_ICD, 1);
         g_lib = dlopen(NVMTL_LOADER, RTLD_NOW | RTLD_LOCAL);
         if (!g_lib) { nvlog("vk: dlopen(%s): %s", NVMTL_LOADER, dlerror()); return -1; }
         pvkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(g_lib, "vkGetInstanceProcAddr");

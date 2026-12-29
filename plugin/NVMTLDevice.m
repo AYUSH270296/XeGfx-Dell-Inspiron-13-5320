@@ -5,6 +5,7 @@
  */
 
 #import <Foundation/Foundation.h>
+#include "xg_env.h"
 #import <IOKit/IOKitLib.h>   // the decode service finds the GPU in the I/O registry (#175)
 #import <Metal/Metal.h>
 #import <MetalFX/MetalFX.h>
@@ -652,7 +653,7 @@ static void nvmtl_nmxvt_register(void)
         if (!nvmtl_loadable_root_only(path))   /* not beside the plugin: where the AMD/Intel package puts it */
             snprintf(path, sizeof path, "/Library/NullMoth/gpu-userland/video/libnmxvt.dylib");
         if (!nvmtl_loadable_root_only(path)) { nvlog("nmxvt: %s is absent, or is not a root-owned file inside a root-owned directory - REFUSED", path); return; }
-        setenv("NMXVT", "1", 1);
+        xg_setenv("NMXVT", "1", 1);
         void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
         if (!h) { nvlog("nmxvt: dlopen %s FAILED: %s", path, dlerror()); return; }
         typedef int32_t (*RegFn)(int);
@@ -895,7 +896,7 @@ __attribute__((constructor)) static void nvmtl_angle_allow_nvidia(void)
            (opt && !strcmp(opt, "1")) ? "NVMTL_ANGLE_METAL=1" : "Chrome family");
     char v[1024];
     if (cur && *cur) snprintf(v, sizeof v, "%s:%s", cur, rule); else snprintf(v, sizeof v, "%s", rule);
-    setenv(key, v, 1);
+    xg_setenv(key, v, 1);
 }
 // XeGfx native boot (the XeGfxBoot service exists): the kext can only arm the display pipe once WindowServer has
 // opened the framebuffer, and WindowServer asks Metal for a device about 30 ms after that. Refusing then leaves it
@@ -1240,7 +1241,7 @@ static BOOL nvmtl_card_wanted(mach_port_t port)
           (unsigned long long)mine, ordinal, n, prim, wanted, ok ? "this process's device" : "left to another process");
     if (ok) {
         char b[32]; snprintf(b, sizeof b, "%llu", (unsigned long long)mine);
-        if (nv) setenv("NVK_ACCEL_ID", b, 1);
+        if (nv) xg_setenv("NVK_ACCEL_ID", b, 1);
         else {   /* RADV and ANV choose among the GPUs they find: name this one by its PCI ids (Mesa's device-select layer) */
             uint16_t vid = 0, did = 0; unsigned bus = 0, dev = 0, fn = 0; int have_loc = 0;
             nvmtl_nmx_pci(port, &vid, &did, &bus, &dev, &fn, &have_loc);
@@ -1256,9 +1257,9 @@ static BOOL nvmtl_card_wanted(mach_port_t port)
             }
             if (nvmtl_gpu_use_pci_tag(same, have_loc)) {
                 char tag[32]; nvmtl_pci_tag(tag, sizeof tag, bus, dev, fn);
-                unsetenv("MESA_VK_DEVICE_SELECT"); setenv("DRI_PRIME", tag, 1);
+                xg_unsetenv("MESA_VK_DEVICE_SELECT"); xg_setenv("DRI_PRIME", tag, 1);
                 nvlog("nvmultigpu: %d GPUs of model %04x:%04x, this one is %s", same, vid, did, tag);
-            } else if (vid && did) { char sel[32]; snprintf(sel, sizeof sel, "%04x:%04x", vid, did); setenv("MESA_VK_DEVICE_SELECT", sel, 1); }
+            } else if (vid && did) { char sel[32]; snprintf(sel, sizeof sel, "%04x:%04x", vid, did); xg_setenv("MESA_VK_DEVICE_SELECT", sel, 1); }
         }
         nvmtl_card_registry_id = mine;
     }

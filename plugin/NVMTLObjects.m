@@ -1,4 +1,5 @@
 #include <sys/sysctl.h>
+#include "xg_env.h"
 /*
  * NullMoth NVIDIA driver for macOS
  * Copyright (c) 2026 NullMoth Systems.
@@ -161,10 +162,10 @@ static unsigned nvmtl_conf_forget_inherited(void)
           for (char *kv = dup ? strtok_r(dup, ";", &save) : NULL; kv; kv = strtok_r(NULL, ";", &save)) {
               char *eq = strchr(kv, '='); if (!eq) continue; *eq = 0;
               const char *now = getenv(kv);
-              if (now && !strcmp(now, eq + 1)) { unsetenv(kv); forgot++; }
+              if (now && !strcmp(now, eq + 1)) { xg_unsetenv(kv); forgot++; }
           }
           free(dup); }
-      unsetenv("NVMTL_CONF_SET"); }
+      xg_unsetenv("NVMTL_CONF_SET"); }
     return forgot;
 }
 static void nvmtl_conf_read_file(unsigned forgot)
@@ -197,7 +198,7 @@ static void nvmtl_conf_read_file(unsigned forgot)
         bool ours = false;
         for (unsigned i = 0; i < nFromFile; i++) if (!strcmp(fromFile[i], key)) { ours = true; break; }
         if (getenv(key) && !ours) continue;
-        if (setenv(key, val, 1) == 0) { if (mine) nvmtl_conf_note_mine(key);
+        if (xg_setenv(key, val, 1) == 0) { if (mine) nvmtl_conf_note_mine(key);
             if (ours) { nvlog("conf: %s=%s (a later line of the file replaces an earlier one)", key, val); continue; }
             took++;
             if (nFromFile < 64 && strlen(key) < sizeof fromFile[0]) strcpy(fromFile[nFromFile++], key); }
@@ -210,7 +211,7 @@ static void nvmtl_conf_read_file(unsigned forgot)
         int k = snprintf(recbuf + recn, sizeof recbuf - recn, "%s%s=%s", recn ? ";" : "", fromFile[i], v);
         if (k > 0 && (size_t)k < sizeof recbuf - recn) recn += (size_t)k; else { recbuf[recn] = 0; break; }
     }
-    if (recn) setenv("NVMTL_CONF_SET", recbuf, 1);
+    if (recn) xg_setenv("NVMTL_CONF_SET", recbuf, 1);
     if (took || forgot) nvlog("conf: %u knob(s) read from /Library/GPUBundles/nvmtl-xe/nvrm610.conf, %u inherited conf knob(s) forgotten first (the environment still wins)", took, forgot);
 }
 // Which profile keys the user set: in this process's kept environment before the conf file was read (bit i = knob i),
@@ -291,13 +292,13 @@ static void nvmtl_conf_settle(void)
             [[NSFileManager defaultManager] createDirectoryAtPath:@(spv) withIntermediateDirectories:YES
                                                        attributes:@{ NSFilePosixPermissions: @0700 } error:nil];
             chmod(root, 0700); chmod(air, 0700); chmod(spv, 0700);
-            if (access(air, W_OK) == 0 && setenv("NVMTL_AIRCACHE", air, 1) == 0) {
+            if (access(air, W_OK) == 0 && xg_setenv("NVMTL_AIRCACHE", air, 1) == 0) {
                 size_t n = strlen(rec);
                 if (n + strlen(air) + 18 < sizeof rec) snprintf(rec + n, sizeof rec - n, "%sNVMTL_AIRCACHE=%s", n ? ";" : "", air);
             } else air[0] = 0;
         }
     }
-    if (rec[0]) setenv("NVMTL_CONF_SET", rec, 1);
+    if (rec[0]) xg_setenv("NVMTL_CONF_SET", rec, 1);
     g_app_profile = p;
     nvlog("profile: %s (%s): %u setting(s) applied, %u left as the user set them%s; shader cache %s", me, bid, set, kept,
           p->shader_from ? "; one kernel edit armed" : "", air[0] ? air : (getenv("NVMTL_AIRCACHE") ?: "shared"));

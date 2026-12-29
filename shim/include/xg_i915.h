@@ -75,6 +75,10 @@ int xg_i915_pm_suspend(int reset);
 int xg_i915_pm_resume(void);
 int xg_i915_pm_down(void);
 int xg_i915_pm_info(char *buf, unsigned long len);
+/* a GPU that i915 gave up on after a failed reset is started again when somebody asks for it: at most this many times in ten
+ * minutes (0 = never). wedge: give it up on purpose, for a test; 0 or a negative errno */
+extern int xg_revive_max;
+int xg_i915_wedge(void);
 /* keep i915 off the GGTT range the boot surface scans out of (Hybrid, display disabled); 0 or a negative errno */
 int xg_i915_reserve_bootfb(unsigned long long offset, unsigned long long size);
 /* a GGTT range (256 KiB aligned) over these physical pages for the display plane, PAT index pat (0-3); *offset set.

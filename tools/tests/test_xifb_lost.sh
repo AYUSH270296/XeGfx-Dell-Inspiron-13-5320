@@ -58,15 +58,15 @@ for p in "${P[@]}"; do wait "$p" || R=1; done
 # panelUp(): each of these must be there once and after the one before
 awk '/^    bool panelUp\(\) \{/ { on = 1 } on { print } on && /^    }$/ { exit }' "$FB/intelfb.cpp" > "$T/up"
 L=0
-for s in 'const bool cut = xifbPowerCut(lost' 'xifbPhyRestore(lost' 'wr(pllEn(s.dpll), rd(pllEn(s.dpll)) | (1u << 27))' 'xifbPpsRestore(lost' '~4u) | 1u | 2u)' 'wr(kPnlRegs[i], fPnlRegv[i])' 'xifbScalerRestore(lost, s.sc)' 'gRestore & 8 ? xifbPipe12Restore(lost, s.p12) : 0' 'xifbCmtgLeave(io)' 'linkTrain()' 'wr(XIFB_TRANSCONF, s.conf)' \
-         'wr(XIFB_P1_SURF, surf)' 'const bool cur = cut && (gRestore & 4) && lostCursor()' 'xifbPwmRestore(lost' 'wr(fBlCtl + 8, s.blduty)' 'wr(fBlCtl, s.blctl)'; do
+for s in 'const bool cut = xifbPowerCut(lost' 'xifbPhyRestore(lost' 'wr(pllEn(s.dpll), rd(pllEn(s.dpll)) | (1u << 27))' 'xifbPpsRestore(lost' '~4u) | 1u | 2u)' 'wr(kPnlRegs[i], fPnlRegv[i])' 'xifbScalerRestore(lost, s.sc)' 'gRestore & 8 ? xifbPipe12Restore(lost, s.p12) : 0' 'xifbCmtgLeave(io)' '~3u) | s.dpll)' 'linkTrain()' 'wr(XIFB_TRANSCONF, s.conf)' \
+         'wr(XIFB_P1_SURF, surf)' 'const bool cur = (gRestore & 4) && lostCursor()' 'xifbPwmRestore(lost' 'wr(fBlCtl + 8, s.blduty)' 'wr(fBlCtl, s.blctl)'; do
     N=$(grep -nF "$s" "$T/up" | cut -d: -f1); case $N in ''|*[!0-9]*) echo "FAIL panelUp: '$s' found on lines '$N'"; R=1; continue;; esac
     [ "$N" -gt "$L" ] || { echo "FAIL panelUp: '$s' comes too early"; R=1; }; L=$N
 done
 # dc9Up() on display 12: DC9 off, the PHY, then the wells, as icl_display_core_init()
 awk '/^    void dc9Up\(\) \{/ { on = 1 } on { print } on && /^    }$/ { exit }' "$FB/intelfb.cpp" > "$T/up9"
 L=0
-for s in 'rd(0x45504) & ~8u)' 'xifbPhyRestore(io, fPhyKept, fSeqKept)' 'wr(0x45400, rd(0x45400) | (d.w1 & kReq))'; do
+for s in 'rd(0x45504) & ~8u)' 'xifbPhyRestore(io, fPhyKept, fSeqKept)' 'wr(0x45400, rd(0x45400) | (d.w1 & 2u))' 'dbufSlice(XIFB_DBUF_S1, true)' '| (d.w1 & q)'; do
     N=$(grep -nF "$s" "$T/up9" | cut -d: -f1); case $N in ''|*[!0-9]*) echo "FAIL dc9Up: '$s' found on lines '$N'"; R=1; continue;; esac
     [ "$N" -gt "$L" ] || { echo "FAIL dc9Up: '$s' comes too early"; R=1; }; L=$N
 done

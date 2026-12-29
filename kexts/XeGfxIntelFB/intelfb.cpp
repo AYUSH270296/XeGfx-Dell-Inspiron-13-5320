@@ -1097,7 +1097,9 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
             Dc13Io io = { this };
             if (const uint32_t c2 = xifbCmtgLeave(io)) XIFBLOG("panel: the timing generator the firmware used (CMTG) is off: the transcoder runs on its own timing, %08x -> %08x", c2, rd(kXifbFuncCtl2));
         }
-        // port clock on (same PLL), transcoder clock, transcoder function set up but not enabled
+        // port clock on, from the PLL the firmware chose, transcoder clock, transcoder function set up but not enabled. A power cut takes
+        // the choice too and leaves PLL 0: a panel on PLL 1 stayed dark (i915 icl_ddi_combo_enable_clock(): the choice, then the gate)
+        if ((rd(0x164280) & 3u) != s.dpll) wr(0x164280, (rd(0x164280) & ~3u) | s.dpll);
         wr(0x164280, rd(0x164280) & ~(1u << 10)); wr(0x46140, s.clk); wr(0x60400, s.func & ~(1u << 31));
         // sink: D0, then the link settings the firmware chose
         uint8_t b = 1; xifbDpcd(0x600, &b, true); IOSleep(1);
@@ -1122,7 +1124,7 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         const uint32_t at = rd(XIFB_P1_SURF), surf = at ? at : fArmedSurf ? fArmedSurf : s.surf;
         if (!fBlank) wr(XIFB_P1_CTL, tileNow(s.p1));
         if (!fBlank || surf != at) wr(XIFB_P1_SURF, surf);
-        const bool cur = cut && (gRestore & 4) && lostCursor();
+        const bool cur = (gRestore & 4) && lostCursor();             // DC9 takes it too; without this it is back only when the mouse moves
         // backlight on after the backlight-on delay (T8): PWM, then the panel's backlight enable
         IOSleep(50);
         if (fBlAux.kind) {                                           // over AUX the other way round: the panel must be lit to take them
@@ -1171,6 +1173,12 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         d.d1 = rd(0x45450); d.d2 = rd(0x45454); d.cdctl = rd(0x46000); d.cdpll = rd(0x46070); d.db0 = rd(XIFB_DBUF_S0); d.db1 = rd(XIFB_DBUF_S1);
         fDc9Err = 0;
         dcSet(0); dmcHandlersOff();
+        // the wells above power well 1 one by one, the last one first; none is held here with XIFB_PW_WELLS
+        for (unsigned i = 4; i > 0; i--) {
+            const uint32_t q = 2u << (2 * i); if (!((d.w1 | d.w2) & q)) continue;
+            wr(0x45404, rd(0x45404) & ~q); wr(0x45400, rd(0x45400) & ~q);
+            if (!waitReg(0x45404, q >> 1, 0, 10)) fDc9Err |= 8;
+        }
         if (!dbufSlice(XIFB_DBUF_S1, false)) fDc9Err |= 1;
         if (!dbufSlice(XIFB_DBUF_S0, false)) fDc9Err |= 2;
         wr(0x46070, rd(0x46070) & ~(1u << 31));
@@ -1191,8 +1199,8 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         wr(0x45504, rd(0x45504) & ~8u);                                 // DC9 off
         // i915 icl_display_core_init(): the combo PHYs, then PW_1. Only reads unless the power was cut
         if (gRestore & 2) { LostIo io = { this }; lostPhy(xifbPhyRestore(io, fPhyKept, fSeqKept)); }
-        wr(0x45400, rd(0x45400) | (d.w1 & kReq)); wr(0x45404, rd(0x45404) | (d.w2 & kReq));
-        if (!waitReg(0x45404, d.w2 & (kReq >> 1), d.w2 & (kReq >> 1), 10)) fDc9Err |= 0x10;
+        wr(0x45400, rd(0x45400) | (d.w1 & 2u)); wr(0x45404, rd(0x45404) | (d.w2 & 2u));
+        if (!waitReg(0x45404, 1u, 1u, 10)) fDc9Err |= 0x10;
         for (int t = 0; t < 100 && !(rd(XIFB_FUSE_STATUS) & (1u << 26)); t++) IODelay(10);   // PG1 distribution done
         wr(0x45440, rd(0x45440) | (d.a1 & kReq)); wr(0x45444, rd(0x45444) | (d.a2 & kReq));
         wr(0x45450, rd(0x45450) | (d.d1 & kReq)); wr(0x45454, rd(0x45454) | (d.d2 & kReq));
@@ -1204,6 +1212,12 @@ class XeGfxIntelFramebuffer : public IONDRVFramebuffer {
         wr(0x46000, d.cdctl);
         if ((d.db0 & (1u << 31)) && !dbufSlice(XIFB_DBUF_S0, true)) fDc9Err |= 0x40;
         if ((d.db1 & (1u << 31)) && !dbufSlice(XIFB_DBUF_S1, true)) fDc9Err |= 0x80;
+        for (unsigned i = 1; i < 5; i++) {                              // the other wells, each once the one below it is up
+            const uint32_t q = 2u << (2 * i); if (!((d.w1 | d.w2) & q)) continue;
+            wr(0x45400, rd(0x45400) | (d.w1 & q)); wr(0x45404, rd(0x45404) | (d.w2 & q));
+            if (!waitReg(0x45404, q >> 1, q >> 1, 10)) fDc9Err |= 0x10;
+            for (int t = 0; t < 100 && !(rd(XIFB_FUSE_STATUS) & (1u << (26 - i))); t++) IODelay(10);
+        }
         if (fPower & XIFB_PW_DCPR) wr(XIFB_DCPR2, rd(XIFB_DCPR2) | 0x0f000000u);
         if (fPower & XIFB_PW_DMC) { fDmcResult = dmcLoad(); if (fDmcResult) fDc9Err |= 0x100; }
         fDc9On = false;

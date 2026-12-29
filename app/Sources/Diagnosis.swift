@@ -16,6 +16,7 @@ private let gpuKnown: [String: (Level, Loc)] = [
     "9a49": (.reported, Loc("quatro relatos de uso, os últimos na 0.3.1", "four working reports, the latest with 0.3.1")),
     "46a6": (.reported, Loc("quatro relatos de uso, o último na 0.3.0", "four working reports, the latest with 0.3.0")),
     "a7a0": (.reported, Loc("três relatos de uso, o último na 0.3.0", "three working reports, the latest with 0.3.0")),
+    "a7a1": (.reported, Loc("um relato de uso, na 0.3.1", "one working report, with 0.3.1")),
     "46a3": (.reported, Loc("um relato de uso, numa 0.2.2-beta.1 modificada", "one working report, with a modified 0.2.2-beta.1"))]
 private let cpuKnown: [(String, Level, Loc)] = [
     ("i5-13450HX", .recommended, Loc("testado todos os dias", "in daily use")),

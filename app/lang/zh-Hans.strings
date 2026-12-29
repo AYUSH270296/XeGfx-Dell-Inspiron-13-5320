@@ -567,6 +567,7 @@
 "in use now" = "当前生效";
 "nvrmacpibl=1 stops some laptops from starting: try it from a USB stick first. Needs the kexts of the Mux Switch tab." = "nvrmacpibl=1 会让部分笔记本无法启动：请先用 U 盘试。需要「Mux Switch」标签页的 kext。";
 "four working reports, the latest with 0.3.1" = "四份成功报告，最近一份基于 0.3.1";
+"one working report, with 0.3.1" = "一份成功报告，基于 0.3.1";
 "one working report, with a modified 0.2.2-beta.1" = "一份成功报告，基于修改过的 0.2.2-beta.1";
 "reported by a user" = "用户反馈";
 "stage %@ of 7" = "第 %@ 阶段，共 7 阶段";

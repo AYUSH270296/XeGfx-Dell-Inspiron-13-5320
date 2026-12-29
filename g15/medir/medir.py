@@ -17,6 +17,8 @@ As regras (iguais em todo teste):
   - Leitura estragada pelos programas de fundo e repetida na hora, ate o bloco ter 6 boas (no maximo 12 tentativas). Bloco com menos de 4 boas
     nao vale, e o par e refeito no fim (ate 3 pares a mais). Tudo isso sem olhar os watts.
   - So ha diferenca se o intervalo de 95% nao passa pelo zero, os pares concordam e a conta SEM cortar nada (pelas medianas) da o mesmo lado.
+  - O intervalo vale para aquela medida. De uma medida para outra o ganho ainda muda (60 Hz em 29/12: -2,4 e -3,0 W): ganho menor que uns 0,6 W
+    pede uma segunda medida, e so vale se as duas derem o mesmo lado.
 Feche o Claude e nao use o Mac. Ctrl+C para, e tudo volta ao que era. ENSAIO=1: nao muda chave, nao pede senha, nao espera a calma."""
 import argparse, atexit, ctypes, itertools, os, re, signal, subprocess, sys, threading, time
 from statistics import mean, median, stdev

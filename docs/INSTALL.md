@@ -130,10 +130,12 @@ Do not run `spindump` or `stackshot` with the driver loaded: they panicked anoth
 | `-xegfxnoflip` | copies each composited frame to the panel instead of scanning it out directly (0.1.3); `debug.xeaccel_iop_xe_flip` |
 | `xegfxflippause=0` | on a fast panel set to a slower rate (120 Hz at 60 or 48), polls for each frame as up to 0.3.1 instead of sleeping until it is shown; `debug.xeaccel_iop_xe_flip_pause` until the next start |
 | `xegfxagdc_scaled=0` | macOS copies the whole screen once more per frame in every resolution but the panel's own, as up to 0.3.0; try it if the picture is wrong only there |
+| `xegfxrevive=<0-100>` | how many times in ten minutes a GPU that the driver has given up on is started again (3; 0 = never); `debug.xegfx_revive` |
 | `-xegfxnoaging` | the GPU's queue as up to 0.3.0: behind heavy programs an ordinary one can wait 2 s (`debug.xegfx_aging`) |
 | `-xegfxnovmstretch`, `-xegfxnovmkpages` | memory of new pictures taken page by page, and nothing kept for their lists, as up to 0.3.0 (`debug.xegfx_vm_stretch`, `debug.xegfx_vm_kpages`) |
 | `-xegfxnochunk` | GPU object pages one at a time, without the zeroed reserve (0.1.3); `debug.xegfx_vm_chunk`, `debug.xegfx_vm_pool`. The default with more than 48 GB of memory |
 | `-xegfxvmloose` | the blocks of 16 pages come from anywhere in memory, with no request for contiguous memory; also with more than 48 GB. For a test; `debug.xegfx_vm_loose` |
+| `-xegfxvmtrace` | picture memory given back is held for 10 s, and a late write to it goes to the log (`LATE WRITE`). Only for a test, issue 32; `debug.xegfx_vm_trace` |
 | `-xegfxchunk` | the blocks of 16 pages also with more than 48 GB of memory, where they are off because of the panics of issue 32. Only for a test |
 | `xegfxvideo=0` | no Intel video decoders or encoders |
 | `-xegfxnovp9` | VP9 is not reported as a hardware decoder |

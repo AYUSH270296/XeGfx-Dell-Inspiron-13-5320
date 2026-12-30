@@ -96,7 +96,12 @@ xg_pci_xnu_bar(xg_pci_xnu_t *h, int reg, unsigned long long *base, unsigned long
 
 	if (m == NULL)
 		return (ENOENT);
-	*base = m->getPhysicalAddress();
+	/* getPhysicalAddress() goes through the system mapper: with VT-d on it returns an I/O virtual address (from 4 GB
+	 * up), and i915's ioremap() of it lands in RAM instead of the BAR. Ask for the host physical address. */
+	IOByteCount seg = 0;
+	*base = m->getPhysicalSegment(0, &seg, kIOMemoryMapperNone);
+	if (*base == 0)
+		return (ENOENT);
 	*len = m->getLength();
 	return (0);
 }

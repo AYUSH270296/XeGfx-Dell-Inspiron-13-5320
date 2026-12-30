@@ -6,7 +6,7 @@ SRC=${1:-/Volumes/MACINST/New folder}; OUT=${OUT:-$HOME/Music/Converted}; REP=${
 [ -d "$SRC" ] || { echo "STOP: folder not found: $SRC"; exit 1; }
 L="$HOME/.music-prep"; [ -d "$L/mutagen" ] || python3 -m pip install -q --disable-pip-version-check --target "$L" mutagen==1.47.0
 PYTHONPATH="$L" python3 - "$SRC" "$OUT" "$REP" <<'PY'
-import os, shutil, subprocess, sys
+import os, re, shutil, subprocess, sys, tempfile
 from mutagen import File
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4, MP4Cover
@@ -19,6 +19,20 @@ def tags(f):
     t = f.tags or {}
     if isinstance(f, MP4): return {k: bool(t.get(v)) for k, v in MP4K.items()}
     return {k: any(str(x).startswith(v) and (k == 'cover' or str(t[x]).strip()) for x in t.keys()) for k, v in ID3K.items()}
+def kind(d):
+    return 'png' if d[:4] == b'\x89PNG' else 'jpeg' if d[:2] == b'\xff\xd8' else 'webp' if d[8:12] == b'WEBP' else 'other'
+def cover(f):   # MP4 takes only JPEG and PNG: anything else is made a JPEG
+    for x in sorted(f.pictures, key=lambda x: x.type != 3):
+        k = kind(x.data)
+        if k in ('png', 'jpeg'): return x.data, k, k
+        with tempfile.TemporaryDirectory() as t:
+            a, b = t + '/a.' + (k if k != 'other' else 'img'), t + '/b.jpg'
+            with open(a, 'wb') as h: h.write(x.data)
+            cmd = ['sips', '-s', 'format', 'jpeg', a, '--out', b] if shutil.which('sips') else ['ffmpeg', '-v', 'error', '-i', a, b]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if os.path.exists(b):
+                with open(b, 'rb') as h: return h.read(), 'jpeg', k + ' -> jpeg'
+    return None, None, 'NONE (%d pictures)' % len(f.pictures)
 def convert(p, dst):
     tmp = dst + '.part.m4a'
     cmd = ['afconvert', '-f', 'm4af', '-d', 'alac', p, tmp] if shutil.which('afconvert') else ['ffmpeg', '-v', 'error', '-y', '-i', p, '-vn', '-map_metadata', '-1', '-c:a', 'alac', tmp]
@@ -32,9 +46,11 @@ def convert(p, dst):
             n, _, tot = (f.get(a) or ['0'])[0].partition('/')
             if int(n): m[b] = [(int(n), int(tot or (f.get(t) or ['0'])[0]))]
         except ValueError: pass
-    pics = sorted(f.pictures, key=lambda x: x.type != 3)
-    c = [MP4Cover(x.data, MP4Cover.FORMAT_PNG if x.data[:4] == b'\x89PNG' else MP4Cover.FORMAT_JPEG) for x in pics if x.data[:4] == b'\x89PNG' or x.data[:2] == b'\xff\xd8']
-    if c: m['covr'] = c[:1]
+    if m.get('\xa9lyr'):   # plain text: Music shows the [mm:ss.xx] stamps of synced lyrics as they are
+        l = re.sub(r'(?m)^(\[\d+:\d+(\.\d+)?\][ \t]*)+', '', m['\xa9lyr'][0]); m['\xa9lyr'] = [re.sub(r'(?m)^\[[a-z]+:.*\]\s*\n?', '', l)]
+    data, k, how = cover(f)
+    if data: m['covr'] = [MP4Cover(data, MP4Cover.FORMAT_PNG if k == 'png' else MP4Cover.FORMAT_JPEG)]
+    print('  %-18s %s' % ('cover ' + how, os.path.basename(p)))
     m.save(); os.replace(tmp, dst)
 names = sorted(n for n in os.listdir(src) if not n.startswith('.') and os.path.isfile(os.path.join(src, n)))
 miss = {k: [] for k in MP4K}; bad, prot, conv, fail, full = [], [], [], [], 0
@@ -50,7 +66,7 @@ for n in names:
     if isinstance(f, FLAC):
         dst = os.path.join(out, n[:-5] + '.m4a'); os.makedirs(out, exist_ok=True)
         try:
-            if not os.path.exists(dst) or os.path.getmtime(dst) < os.path.getmtime(p) or not (MP4(dst).tags or {}).get('\xa9nam'): convert(p, dst)
+            convert(p, dst)
             conv.append(n)
         except Exception as e: fail.append('%s (%s)' % (n, e))
 S = [('Songs checked', names), ('No title', miss['title']), ('No artist', miss['artist']), ('No album', miss['album']), ('No cover', miss['cover']),

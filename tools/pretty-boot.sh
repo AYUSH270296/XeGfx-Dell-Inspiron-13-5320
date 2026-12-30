@@ -11,9 +11,14 @@ if [ "${1:-}" = undo ]; then
   $SUDO cp "$OC/config-before-picker.plist" "$C" && echo "UNDONE: the old menu is back"; exit; fi
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 echo "== 1/4 OpenCore $OCVER"
-curl -fL --progress-bar -o "$W/oc.zip" "https://github.com/acidanthera/OpenCorePkg/releases/download/$OCVER/OpenCore-$OCVER-RELEASE.zip"
-unzip -q "$W/oc.zip" X64/EFI/OC/Drivers/OpenCanopy.efi X64/EFI/OC/OpenCore.efi 'Utilities/ocvalidate/*' -d "$W/oc"
-cmp -s "$W/oc/X64/EFI/OC/OpenCore.efi" "$OC/OpenCore.efi" || { echo "STOP: the installed OpenCore is not the $OCVER release, nothing changed"; exit 1; }
+K=
+for v in DEBUG RELEASE; do   # OpenCanopy has to be of the same kind as the installed OpenCore
+  curl -fL --progress-bar -o "$W/oc.zip" "https://github.com/acidanthera/OpenCorePkg/releases/download/$OCVER/OpenCore-$OCVER-$v.zip"
+  rm -rf "$W/oc"; unzip -q "$W/oc.zip" X64/EFI/OC/Drivers/OpenCanopy.efi X64/EFI/OC/OpenCore.efi 'Utilities/ocvalidate/*' -d "$W/oc"
+  if cmp -s "$W/oc/X64/EFI/OC/OpenCore.efi" "$OC/OpenCore.efi"; then K=$v; break; fi
+done
+[ -n "$K" ] || { echo "STOP: the installed OpenCore is neither official $OCVER build, nothing changed"; shasum "$OC/OpenCore.efi"; exit 1; }
+echo "  installed: $K"
 echo "== 2/4 artwork"
 git init -q "$W/res"; git -C "$W/res" remote add origin https://github.com/acidanthera/OcBinaryData.git
 git -C "$W/res" sparse-checkout set Resources/Image Resources/Font Resources/Label

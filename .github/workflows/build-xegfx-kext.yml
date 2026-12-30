@@ -1,0 +1,46 @@
+name: build-xegfx-kext
+on:
+  push:
+    branches: [ "inspiron-*" ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      XEGFX_SRC: ${{ github.workspace }}/../xe-src
+      XEGFX_KCABI: ${{ github.workspace }}/../kcabi
+      XEGFX_JOBS: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned sources (same revisions as g15/compilar/fontes.sh)
+        run: |
+          set -euo pipefail
+          pega() { u=$1; d=$2; c=$3; shift 3
+            git init -q "$d"; git -C "$d" remote add origin "$u"
+            [ $# -gt 0 ] && git -C "$d" sparse-checkout set "$@"
+            git -C "$d" fetch -q --depth 1 --filter=blob:none origin "$c"; git -C "$d" checkout -q FETCH_HEAD; }
+          S=$XEGFX_SRC; mkdir -p "$S/linux-firmware"
+          pega https://github.com/freebsd/drm-kmod.git $S/drm-kmod c16de0f9fa84f70b9551f69fde837a7f3a73c0e9
+          pega https://github.com/freebsd/freebsd-src.git $S/freebsd d2145e9b96448da34d3cfede24c509af6d830c92 sys
+          pega https://github.com/watchthelight-labs/WTLKcAbi.git $XEGFX_KCABI 99808a2dcd645b971eaa19a65ca9e94682892ddb
+          FW=$(mktemp -d); git init -q "$FW"; git -C "$FW" remote add origin https://gitlab.com/kernel-firmware/linux-firmware.git
+          git -C "$FW" sparse-checkout set --no-cone /i915/tgl_guc_70.bin /i915/tgl_guc_70.1.1.bin /i915/adlp_guc_70.bin /i915/mtl_guc_70.bin /i915/tgl_huc.bin /LICENSES/LICENSE.i915
+          git -C "$FW" fetch -q --depth 1 --filter=blob:none origin 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1; git -C "$FW" checkout -q FETCH_HEAD
+          cp "$FW"/i915/*.bin "$FW/LICENSES/LICENSE.i915" "$S/linux-firmware/"
+      - name: Build XeGfx.kext
+        run: |
+          set -euo pipefail
+          export SDKROOT=$(xcrun --sdk macosx --show-sdk-path); echo "SDK $SDKROOT"; sw_vers; xcrun clang --version | head -1
+          mkdir -p out
+          bash build/build_xegfx.sh 2>&1 | tee out/build.log
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: XeGfx-kext-${{ github.sha }}
+          path: |
+            out/XeGfx.kext
+            out/build.log
+            out/score.log
+            out/link/ld.txt

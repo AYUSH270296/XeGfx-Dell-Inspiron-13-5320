@@ -1,7 +1,5 @@
 name: build-xegfx-kext
 on:
-  push:
-    branches: [ "inspiron-*" ]
   workflow_dispatch:
 jobs:
   build:
